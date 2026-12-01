@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { ContextMenu, ScrollArea } from '@/components/base';
+import { ResultCell } from '@/page/workbench/components/resultTable/ResultCell';
 import { RowJsonDialog } from '@/page/workbench/components/resultTable/RowJsonDialog';
 import type { QueryResult } from '@/types/queryResult';
 
@@ -28,6 +29,7 @@ export function ResultTable({ result, offset }: ResultTableProps) {
     const tableRef = useRef<HTMLTableElement>(null);
     const headerRef = useRef<HTMLDivElement>(null);
     const [jsonRow, setJsonRow] = useState<{ columns: string[]; values: unknown[]; typeOids?: (number | undefined)[] } | null>(null);
+    const [jsonCell, setJsonCell] = useState<{ column: string; value: unknown } | null>(null);
     const [widths, setWidths] = useState<number[]>([]);
     const [tableWidth, setTableWidth] = useState(0);
 
@@ -65,17 +67,61 @@ export function ResultTable({ result, offset }: ResultTableProps) {
                         <th className="h-0 w-10 border-0 px-2 py-0 text-center text-[0px] leading-[0]">#</th>
                         {result.columns.map((column, index) => <th key={index} className="h-0 max-w-72 border-0 px-3 py-0 text-[0px] leading-[0]"><div className="h-0 overflow-hidden text-sm font-medium"><ColumnHeading name={column} typeOid={result.columnTypeOids?.[index]} /></div></th>)}
                     </tr></thead>
-                    <tbody>{result.rows.map((row, index) => <ContextMenu key={index} renderTrigger items={[{ label: '查看 JSON', onSelect: () => setJsonRow({ columns: result.columns, values: row, typeOids: result.columnTypeOids }) }]}><tr className="hover:bg-blue-50/40">
-                        <td className="border-r border-b border-gray-100 px-2 py-1 text-center tabular-nums text-gray-400">{index + 1 + offset}</td>
-                        {row.map((value, cellIndex) => {
-                            const text = value === null ? 'NULL' : typeof value === 'object' ? JSON.stringify(value) : String(value);
-                            return <td key={cellIndex} title={text} className={`max-w-80 truncate border-r border-b border-gray-100 px-3 py-1 font-mono ${value === null ? 'text-gray-300' : 'text-gray-600'}`}>{text}</td>;
-                        })}
-                    </tr></ContextMenu>)}</tbody>
+                    <tbody>
+                        {
+                            result.rows.map((row, index) => {
+                                const viewRow = () => {
+                                    setJsonCell(null);
+                                    setJsonRow({ columns: result.columns, values: row, typeOids: result.columnTypeOids });
+                                };
+                                return (
+                                    <tr key={index} className="hover:bg-blue-50/40">
+                                        <ContextMenu renderTrigger items={[{ label: '查看整行 JSON', onSelect: viewRow }]}>
+                                            <td className="border-r border-b border-gray-100 px-2 py-1 text-center tabular-nums text-gray-400">
+                                                {index + 1 + offset}
+                                            </td>
+                                        </ContextMenu>
+                                        {
+                                            row.map((value, cellIndex) => {
+                                                const text = value === null ? 'NULL' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+                                                const typeOid = result.columnTypeOids?.[cellIndex];
+                                                const isJson = typeOid === 114 || typeOid === 3802;
+                                                const preview = cellPreview(value, text, isJson);
+                                                const viewJson = isJson && value !== null ? () => {
+                                                    setJsonRow(null);
+                                                    setJsonCell({ column: result.columns[cellIndex], value });
+                                                } : undefined;
+                                                return (
+                                                    <ResultCell
+                                                        key={`${cellIndex}:${text}`}
+                                                        text={text}
+                                                        isNull={value === null}
+                                                        preview={preview}
+                                                        onViewRow={viewRow}
+                                                        onViewJson={viewJson}
+                                                    />
+                                                );
+                                            })
+                                        }
+                                    </tr>
+                                );
+                            })
+                        }
+                    </tbody>
                 </table>
                 {!result.rows.length && <div className="flex min-h-48 flex-col items-center justify-center px-8 py-12 text-center"><h2 className="text-base font-medium text-gray-600">查询成功，没有匹配的数据</h2><p className="mt-2 text-xs text-muted">尝试调整筛选条件后重新运行。</p></div>}
             </ScrollArea>
-            <RowJsonDialog row={jsonRow} onClose={() => setJsonRow(null)} />
+            <RowJsonDialog row={jsonRow} cell={jsonCell} onClose={() => { setJsonRow(null); setJsonCell(null); }} />
         </>
     );
+}
+
+// 预览只用于定位目标；复制始终使用未经截断的原值
+function cellPreview(value: unknown, text: string, isJson: boolean) {
+    let preview = text;
+    if (isJson && typeof value === 'string') {
+        try { preview = JSON.stringify(JSON.parse(value)); } catch { /* 无法解析时保留原文预览 */ }
+    }
+    if (!isJson && typeof value === 'string') preview = `"${text}"`;
+    return preview.replace(/\r\n|\r|\n/g, '↵').replace(/\t/g, '⇥');
 }

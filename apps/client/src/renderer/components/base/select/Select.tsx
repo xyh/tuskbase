@@ -1,7 +1,9 @@
 import { Select as BaseSelect } from '@base-ui/react/select';
-import { CaretDown,Check } from '@phosphor-icons/react';
+import { CaretDown } from '@phosphor-icons/react';
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { popupBaseClassName } from '@/components/base/popupStyles';
 import { cn } from '@/utils/cn';
 
 import {
@@ -84,10 +86,7 @@ export function Select(props: SelectProps) {
                 <BaseSelect.Positioner sideOffset={6} alignItemWithTrigger={false} className="z-[80] outline-none">
                     <BaseSelect.Popup className={cn(
                         'max-h-[min(20rem,var(--available-height))] min-w-[var(--anchor-width)]',
-                        'origin-[var(--transform-origin)] overflow-y-auto rounded-[var(--radius-md)] bg-[var(--app-surface)]',
-                        'p-1.5 text-[var(--app-text)] shadow-[var(--app-shadow-overlay)] transition-[transform,opacity]',
-                        'duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95',
-                        'data-starting-style:opacity-0',
+                        popupBaseClassName,
                     )}>
                         <BaseSelect.List>
                             {options.map((option) => (

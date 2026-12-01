@@ -1,4 +1,6 @@
 import { cn } from '@/utils/cn';
+
+export { popupItemBaseClassName as selectItemBaseClassName } from '@/components/base/popupStyles';
 export type SelectSize = 'sm' | 'md';
 export type SelectAppearance = 'field' | 'ghost';
 
@@ -44,9 +46,3 @@ export const selectSizeClassName: Record<SelectSize, {
         text: 'text-base',
     },
 };
-
-// selectItemBaseClassName定义标准Select选项的基础样式
-export const selectItemBaseClassName = cn(
-    'flex cursor-default items-center justify-between gap-3 rounded-[var(--radius-sm)] font-normal',
-    'outline-none data-disabled:opacity-50 data-highlighted:bg-[var(--color-gray-4)]',
-);

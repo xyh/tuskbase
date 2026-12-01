@@ -14,6 +14,7 @@
         "lint": "eslint .",
         "lint:fix": "eslint . --fix",
         "test:ui": "node scripts/uiCheck.mjs",
+        "test:result-table": "node scripts/resultTableCheck.mjs",
         "electron": "electron .",
         "start:renderer": "NODE_ENV=development XCONF_PATH=./config/dev.cjs vite",
         "make:mac:arm64": "electron-forge make --platform darwin --arch arm64",

@@ -1,6 +1,15 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
+const { mkdirSync } = require('node:fs');
 const { runDirect } = require('./database/direct.cjs');
+
+// 开发数据独立存放，不随产品名称变化，也不与安装版共用目录
+if (!app.isPackaged) {
+    const userData = path.join(app.getPath('appData'), 'tuskbase-dev');
+    mkdirSync(userData, { recursive: true });
+    app.setPath('userData', userData);
+    console.log(`[tuskbase] 开发模式，数据目录：${userData}`);
+}
 
 // 创建窗口，保留 macOS 原生窗口控制按钮
 function createWindow() {

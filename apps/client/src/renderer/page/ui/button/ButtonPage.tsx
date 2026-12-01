@@ -1,4 +1,4 @@
-import { Copy } from '@phosphor-icons/react';
+import { Copy } from 'lucide-react';
 
 import { Button } from '@/components/base';
 import { cn } from '@/utils/cn';
