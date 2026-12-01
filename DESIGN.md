@@ -8,7 +8,7 @@
 
 Tailwind CSS 控制样式，CSS 仅声明 Tailwind 入口、主题与基础 token。唯一交互组件库为 @base-ui/react，统一封装于 apps/web/src/components/base，业务不直接引用库组件。
 
-图标统一使用 [Phosphor Icons](https://phosphoricons.com/)（React 使用 @phosphor-icons/react）；项目品牌 Logo 保持独立。
+图标优先使用 [Phosphor Icons](https://phosphoricons.com/)（React 使用 @phosphor-icons/react），缺少合适图标时使用 Lucide 补充；项目品牌 Logo 保持独立。
 
 ## 三、布局
 

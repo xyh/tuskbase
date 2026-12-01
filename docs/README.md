@@ -22,6 +22,10 @@
 - [`typescript-frontend-code-style.md`](standards/typescript-frontend-code-style.md)：TypeScript前端命名、组件文件、JSX、Button、字重、Tailwind尺寸、className组合、样式覆盖和API包写法。
 - [`typescript-frontend-structure.md`](standards/typescript-frontend-structure.md)：TypeScript前端分层、依赖方向和组件包边界。
 
+## architecture
+
+- [`client-proxy-protocol.md`](architecture/client-proxy-protocol.md)：Client 与 Proxy 的通用通信协议草案。
+
 ## operations
 
 - [`development.md`](operations/development.md)：本地运行、配置、分应用构建和测试。
