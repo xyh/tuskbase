@@ -1,6 +1,6 @@
 {
     "name": "@tuskbase/client",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "private": true,
     "type": "module",
     "engines": {
@@ -15,7 +15,9 @@
         "lint:fix": "eslint . --fix",
         "test:ui": "node scripts/uiCheck.mjs",
         "electron": "electron .",
-        "start:renderer": "NODE_ENV=development XCONF_PATH=./config/dev.cjs vite"
+        "start:renderer": "NODE_ENV=development XCONF_PATH=./config/dev.cjs vite",
+        "make:mac:arm64": "electron-forge make --platform darwin --arch arm64",
+        "make:mac:x64": "electron-forge make --platform darwin --arch x64"
     },
     "dependencies": {
         "@base-ui/react": "^1.9.0",
@@ -32,6 +34,8 @@
         "react-router": "^7.18.7"
     },
     "devDependencies": {
+        "@electron-forge/cli": "^8.0.1",
+        "@electron-forge/maker-dmg": "^8.0.1",
         "@eslint/js": "^9.39.5",
         "@stylistic/eslint-plugin": "^6.0.1",
         "@tailwindcss/vite": "^4.3.5",
@@ -52,5 +56,6 @@
         "typescript-eslint": "^8.74.0",
         "vite": "^8.4.0"
     },
-    "main": "src/main/index.cjs"
+    "main": "src/main/index.cjs",
+    "productName": "tuskbase"
 }
