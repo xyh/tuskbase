@@ -2,7 +2,7 @@ export interface SqlHistoryContext {
     connectionId: string;
     connectionName: string;
     database: string;
-    source: 'builder' | 'raw' | 'count' | 'system' | 'transaction';
+    source: 'builder' | 'raw' | 'count' | 'system' | 'transaction' | 'management';
 }
 export interface SqlHistoryRecord extends SqlHistoryContext {
     id: string;

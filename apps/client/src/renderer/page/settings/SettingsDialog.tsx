@@ -10,7 +10,9 @@ import { ConnectionPicker } from '@/page/workbench/components/connectionPicker/C
 const emptyDirect: DirectConfig = { host: 'localhost', port: 5432, database: 'postgres', username: '', password: '', ssl: 'disable' };
 const empty = (): ConnectionConfig => ({ id: crypto.randomUUID(), name: '', type: 'direct', direct: { ...emptyDirect } });
 
-export function SettingsDialog({ onChange, activeConnections, onConnect }: { onChange: () => void; activeConnections: string[]; onConnect: (id: string) => Promise<void> }) {
+export function SettingsDialog({ onChange, activeConnections, onConnect, instanceNames }: {
+    onChange: () => void; activeConnections: string[]; onConnect: (id: string) => Promise<void>; instanceNames: Record<string, string>;
+}) {
     const [open, setOpen] = useState(false);
     const [connections, setConnections] = useState<ConnectionConfig[]>(loadConnections);
     const [pickerConnection, setPickerConnection] = useState<ConnectionConfig | null>(null);
@@ -48,9 +50,9 @@ export function SettingsDialog({ onChange, activeConnections, onConnect }: { onC
                 if (!window.tuskbase) throw new Error('数据库直连需要在 Client 中使用');
                 await window.tuskbase.database.test(editing.direct);
             } else {
-                const info = await proxyRequest<{ protocolVersion: string }>(editing, '/v1/info');
-                if (info.protocolVersion.split('.')[0] !== '1') throw new Error('Proxy 协议版本不兼容');
-                const result = await proxyRequest<{ instances: { id: string; name: string }[] }>(editing, '/v1/instances');
+                const info = await proxyRequest<{ protocolVersion: string }>(editing, '/v2/info');
+                if (info.protocolVersion.split('.')[0] !== '2') throw new Error('Proxy 协议版本不兼容');
+                const result = await proxyRequest<{ instances: { id: string; name: string }[] }>(editing, '/v2/instances/list');
                 if (version !== testVersion.current) return;
                 if (!result.instances.length) throw new Error('Proxy 没有可访问的实例');
                 setInstances(result.instances);
@@ -93,7 +95,13 @@ export function SettingsDialog({ onChange, activeConnections, onConnect }: { onC
                                 {!connections.length && <p className="py-12 text-center text-sm text-muted">还没有连接，添加一个数据库或 Proxy 连接。</p>}
                                 {connections.length > 0 && <div className="divide-y divide-line border-y border-line">{connections.map(item => <div key={item.id} className="group flex items-center gap-3 px-2 py-3">
                                     <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-gray-100 text-muted">{item.type === 'direct' ? <Database className="size-5" /> : <HardDrives className="size-5" />}</span>
-                                    <div className="min-w-0 flex-1"><div className="truncate text-base font-medium">{item.name}</div><div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted"><Tag className="shrink-0">{item.type === 'direct' ? 'postgresql' : 'proxy'}</Tag><Tag className="min-w-0" title={item.type === 'direct' ? item.direct.host + ':' + item.direct.port : item.url}>{item.type === 'direct' ? item.direct.host + ':' + item.direct.port : item.url}</Tag></div></div>
+                                    <div className="min-w-0 flex-1"><div aria-label="连接名称" className="flex min-w-0 items-center gap-2 text-base font-medium">
+                                        <span className="min-w-0 truncate" title={item.name}>{item.name}</span>
+                                        {item.type === 'proxy' && instanceNames[item.id] && <>
+                                            <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-gray-400" />
+                                            <span className="min-w-0 truncate" title={instanceNames[item.id]}>{instanceNames[item.id]}</span>
+                                        </>}
+                                    </div><div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted"><Tag className="shrink-0">{item.type === 'direct' ? 'postgresql' : 'proxy'}</Tag><Tag className="min-w-0" title={item.type === 'direct' ? item.direct.host + ':' + item.direct.port : item.url}>{item.type === 'direct' ? item.direct.host + ':' + item.direct.port : item.url}</Tag></div></div>
                                     <Button appearance="ghost" aria-label={'连接 ' + item.name} onPress={() => setPickerConnection(item)}><Plug className="size-4" />连接</Button>
                                     <Button appearance="ghost" aria-label={'编辑 ' + item.name} onPress={() => { invalidateInstances(); setEditing(item); }}><PencilSimple className="size-4" />编辑</Button>
                                     <Button appearance="ghost" aria-label={'删除 ' + item.name} onPress={() => { if (window.confirm('确定删除连接“' + item.name + '”？')) update(connections.filter(c => c.id !== item.id)); }}><Trash className="size-4" />删除</Button>

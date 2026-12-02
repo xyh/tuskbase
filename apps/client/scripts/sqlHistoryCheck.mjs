@@ -89,12 +89,13 @@ try {
         localStorage.setItem('tuskbase.active-connections.v1', JSON.stringify([connection]));
         localStorage.setItem('tuskbase.tabs.v1', JSON.stringify({ tabs: [savedTab], active: savedTab.id }));
     }, { connection, savedTab });
-    await page.route('**/v1/**', async route => {
+    await page.route('**/v2/**', async route => {
         const pathname = new URL(route.request().url()).pathname;
         let body;
-        if (pathname.endsWith('/schemas')) body = { schemas: [{ name: 'public' }] };
-        else if (pathname.endsWith('/tables')) body = { tables: [{ schema: 'public', name: 'demo_rows', kind: 'table' }] };
-        else if (pathname.endsWith('/columns')) body = { columns: [{ name: 'id', type: 'integer', nullable: false, primaryKey: true }] };
+        if (pathname.endsWith('/instances/list')) body = { instances: [{ id: 'mock', name: '模拟实例' }] };
+        else if (pathname.endsWith('/schemas/list')) body = { schemas: [{ name: 'public' }] };
+        else if (pathname.endsWith('/tables/list')) body = { tables: [{ schema: 'public', name: 'demo_rows', kind: 'table' }] };
+        else if (pathname.endsWith('/columns/list')) body = { columns: [{ name: 'id', type: 'integer', nullable: false, primaryKey: true }] };
         else {
             requests.push(route.request().postDataJSON());
             body = { columns: [{ name: 'id', typeOid: 23 }], rows: [['1']], elapsedMs: 1, truncated: false };

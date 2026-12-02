@@ -29,22 +29,23 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
         return await db.query(direct, sql.text, sql.values, body.readOnly, { ...history, source: body.mode }) as T;
     }
     if (!connection.instanceId || !database) throw new Error('请在设置中编辑 Proxy 连接并选择数据库');
-    const root = `/v1/instances/${encodeURIComponent(connection.instanceId)}/databases/${encodeURIComponent(database)}`;
+    const target = { instanceId: connection.instanceId, database };
     if (action === 'tables') {
-        const { schemas } = await proxyRequest<{ schemas: { name: string }[] }>(connection, `${root}/schemas`, options);
-        const lists = await Promise.all(schemas.map(s => proxyRequest<{ tables: unknown[] }>(connection, `${root}/tables?schema=${encodeURIComponent(s.name)}`, options)));
+        const { schemas } = await proxyRequest<{ schemas: { name: string }[] }>(connection, '/v2/schemas/list', target, options);
+        const lists = await Promise.all(schemas.map(s => proxyRequest<{ tables: unknown[] }>(connection, '/v2/tables/list', { ...target, schema: s.name }, options)));
         return lists.flatMap(x => x.tables) as T;
     }
     if (action === 'columns') {
-        const { columns } = await proxyRequest<{ columns: { name: string; type: string; nullable: boolean; primaryKey: boolean }[] }>(connection, `${root}/columns${query}`, options);
+        const params = new URLSearchParams(query);
+        const { columns } = await proxyRequest<{ columns: { name: string; type: string; nullable: boolean; primaryKey: boolean }[] }>(connection, '/v2/columns/list', { ...target, schema: params.get('schema'), table: params.get('table') }, options);
         return columns.map(c => ({ ...c, primary: c.primaryKey })) as T;
     }
     const body = JSON.parse(String(options?.body));
     const compiled = body.mode === 'builder' || body.mode === 'count' ? compileBuilder(body.query, undefined, false, body.mode === 'count') : { text: body.sql, values: [] };
     const result = await recordSqlExecution({ ...history, source: body.mode }, compiled.text, compiled.values, () =>
-        proxyRequest<{ columns: { name: string; typeOid?: number }[]; rows: unknown[][]; elapsedMs: number; truncated: boolean }>(connection, `${root}/queries`, {
-            ...options, body: JSON.stringify({ sql: compiled.text, params: compiled.values.map(value => ({ type: 'text', value })), readOnly: body.readOnly }),
-        }),
+        proxyRequest<{ columns: { name: string; typeOid?: number }[]; rows: unknown[][]; elapsedMs: number; truncated: boolean }>(connection, '/v2/queries/execute', {
+            ...target, sql: compiled.text, params: compiled.values.map(value => ({ type: 'text', value })), readOnly: body.readOnly,
+        }, options),
     );
     return { ...result, columns: result.columns.map(c => c.name), columnTypeOids: result.columns.map(c => c.typeOid) } as T;
 }

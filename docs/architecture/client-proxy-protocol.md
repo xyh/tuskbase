@@ -6,15 +6,17 @@
 
 Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、授权、访问数据库和审计。任何实现本协议的服务都可以作为 Proxy，不要求使用特定语言、部署方式或身份系统。Staff 是一种可能的认证来源，不属于通用协议。
 
-本草案覆盖能力发现、数据库与表结构浏览、单条 SQL 执行和错误处理。事务会话、查询取消、大结果集流式读取和批量执行尚未定义，不应据此实现。
+本草案覆盖能力发现、实例管理、数据库与表结构浏览、单条 SQL 执行和错误处理。事务会话、查询取消、大结果集流式读取和批量执行尚未定义，不应据此实现。
 
 ## 二、基本约定
 
-协议版本为 `v1`，接口路径相对于用户配置的 Proxy 基础地址，例如 `https://proxy.example.com/tusk`。客户端应保留基础地址中的路径前缀，并在其后拼接 `/v1/...`。请求和响应使用 UTF-8 JSON，`Content-Type` 为 `application/json`。
+协议版本为 `2.0`，接口路径相对于用户配置的 Proxy 基础地址，例如 `https://proxy.example.com/tusk`。客户端应保留基础地址中的路径前缀，并在其后拼接 `/v2/...`。请求和响应使用 UTF-8 JSON，`Content-Type` 为 `application/json`。
 
 线上连接使用 HTTPS。除非明确启用本机开发模式，Client 不应向 HTTP 地址发送凭证。Client 使用 `Authorization: Bearer <token>` 发送访问令牌；Token 的签发、吊销和验证由 Proxy 决定，协议不要求用户 UUID，也不规定 Staff 的实现。
 
-路径中的 `{instanceId}` 是 Proxy 提供的不透明实例标识；`{database}` 是 PostgreSQL 的实际数据库名。两者都必须作为单独的路径段进行 URL 编码，数据库名区分大小写，Client 不得修改或自行推断。实例标识不代表 Client 可推断数据库连接地址。带外认证、额外请求头和 Token 更新方式暂不规定。
+所有操作接口统一使用POST，业务参数只放在顶层JSON请求体中，不使用路径参数或URL查询参数；无参数接口发送`{}`。`instanceId`是Proxy提供的不透明实例标识，`database`是PostgreSQL的实际数据库名；名称保留大小写及合法特殊字符，不做URL编码或自行规范化。Proxy校验必填字段及类型，拒绝未声明字段。普通接口不包含`readOnly`，仅SQL执行接口使用该字段。
+
+2.0与1.x不兼容，Client和Proxy需同步升级，不提供旧REST接口兼容。实例标识不代表Client可推断数据库连接地址。带外认证、额外请求头和Token更新方式暂不规定。
 
 请求可携带 `X-Request-Id`，供排障和审计关联；Proxy 应在响应中返回该请求头。Client 不提供时由 Proxy 生成。请求标识不是幂等键，不提供去重保证。
 
@@ -22,17 +24,19 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 
 ### 3.1 获取 Proxy 信息
 
-`GET /v1/info`
+`POST /v2/info`
 
-需要认证。响应示例：
+请求体为`{}`，需要认证。响应示例：
 
 ```json
 {
-  "protocolVersion": "1.0",
+  "protocolVersion": "2.0",
   "name": "Example Proxy",
   "capabilities": {
     "sql": true,
-    "metadata": true
+    "metadata": true,
+    "instanceManagement": true,
+    "databaseDeletion": true
   },
   "limits": {
     "maxRows": 500,
@@ -42,7 +46,7 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 }
 ```
 
-`protocolVersion` 是协议版本，不是数据库或 Proxy 软件版本。当前草案要求主版本为 `1`；Client 遇到不支持的主版本应停止使用并提示。次版本可增加可忽略的字段；Client 应忽略未知字段。
+`protocolVersion` 是协议版本，不是数据库或 Proxy 软件版本。当前草案要求主版本为 `2`；Client 遇到不支持的主版本应停止使用并提示。次版本可增加可忽略的字段；Client 应忽略未知字段。
 
 `capabilities` 仅描述当前身份可用的协议功能，不承诺所有数据库对象都有操作权限。`limits` 是本身份在当前 Proxy 下的上限；Proxy 可以对具体实例或数据库设置更严格的限制。认证、授权及数据库账号权限仍由 Proxy 在每次操作时检查。
 
@@ -52,7 +56,9 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 
 ### 4.1 可访问的 PostgreSQL 实例
 
-`GET /v1/instances`
+`POST /v2/instances/list`
+
+请求体为`{}`。
 
 ```json
 {
@@ -66,7 +72,9 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 
 ### 4.2 实例下的 Database 列表
 
-`GET /v1/instances/{instanceId}/databases`
+`POST /v2/databases/list`
+
+请求体为`{ "instanceId": "production" }`。
 
 ```json
 {
@@ -81,7 +89,9 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 
 ### 4.3 Schema 列表
 
-`GET /v1/instances/{instanceId}/databases/{database}/schemas`
+`POST /v2/schemas/list`
+
+请求体为`{ "instanceId": "production", "database": "ABC" }`。
 
 ```json
 { "schemas": [{ "name": "public" }] }
@@ -89,9 +99,9 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 
 ### 4.4 表与视图列表
 
-`GET /v1/instances/{instanceId}/databases/{database}/tables?schema=public`
+`POST /v2/tables/list`
 
-`schema` 必填，为 URL 编码后的 Schema 名称。
+请求体为`{ "instanceId": "production", "database": "ABC", "schema": "public" }`，三个字段均必填。
 
 ```json
 {
@@ -106,9 +116,9 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 
 ### 4.5 字段列表
 
-`GET /v1/instances/{instanceId}/databases/{database}/columns?schema=public&table=users`
+`POST /v2/columns/list`
 
-`schema`、`table` 均必填并使用 URL 编码。
+请求体为`{ "instanceId": "production", "database": "ABC", "schema": "public", "table": "users" }`，四个字段均必填。
 
 ```json
 {
@@ -121,14 +131,84 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 
 按数据库字段顺序返回。`type` 为 PostgreSQL 展示类型，供展示而非作为解析协议；是否补充类型 OID、默认值、索引和约束等元数据留待后续设计。
 
+### 4.6 实例管理信息
+
+`POST /v2/instances/inspect`
+
+请求体为`{ "instanceId": "production" }`。
+
+`capabilities.instanceManagement`为`true`时支持本接口和4.7的建库接口；字段缺失或为`false`时，不得调用实例管理和建库接口。
+
+```json
+{
+  "currentUser": "app_admin",
+  "maintenanceDatabase": "postgres",
+  "canCreateDatabase": true,
+  "maxIdentifierLength": 63,
+  "databases": [
+    { "name": "ABC", "owner": "app_admin", "encoding": "UTF8", "canConnect": true, "canDelete": true }
+  ]
+}
+```
+
+`currentUser`是Proxy所用数据库账号的实际当前角色；`maintenanceDatabase`是该实例配置的维护连接实际使用的数据库，不由Client指定。`maxIdentifierLength`是服务器的标识符字节上限，Client以UTF-8字节数校验名称。`canCreateDatabase`同时受Proxy策略和当前数据库角色权限约束，只用于界面提示，不替代执行时授权。
+
+数据库列表仅包含当前身份可访问、可连接的非模板数据库。所有者和编码来自数据库目录，不得推断或补造。`canDelete`表示当前角色具备数据库所有者权限或超级用户权限，且目标不是维护数据库；字段缺失时Client不得推断可删除。元数据由Proxy通过固定的只读目录查询取得，不应走接收任意SQL的查询接口。
+
+### 4.7 创建数据库
+
+`POST /v2/databases/create`
+
+```json
+{ "instanceId": "production", "database": "NewDatabase" }
+```
+
+请求体只接受`instanceId`和`database`，均为必填字符串。名称必须是非空白字符串，不含空字符，不超过服务器的标识符字节上限；保留原始大小写及合法特殊字符，不静默截断。Proxy必须完整引用标识符并转义双引号，不能把名称当作SQL片段。所有者、编码和排序规则使用PostgreSQL默认值，本版不接受自定义模板、所有者或原始SQL。
+
+此操作沿用身份认证和实例授权，数据库账号必须具有`CREATEDB`或超级用户权限。Proxy使用实例已配置的维护连接，在事务之外执行单条`CREATE DATABASE`，不得允许Client借此关闭普通查询接口的事务边界，也不得接受Client提供的任意维护数据库或连接地址。操作受Proxy的查询超时约束，完成后必须释放连接，不留下修改后的会话设置。
+
+成功返回HTTP `201`：
+
+```json
+{
+  "database": { "name": "NewDatabase" },
+  "execution": {
+    "database": "postgres",
+    "sql": "CREATE DATABASE \"NewDatabase\"",
+    "elapsedMs": 120,
+    "status": "success"
+  }
+}
+```
+
+`execution`只报告Proxy实际发往数据库的SQL及执行上下文，供Client的SQL记录使用，不包含凭据。失败沿用第六章格式；已经发出建库SQL时，失败响应可在顶层携带`execution`，其`status`为`error`或`unknown`。参数校验、授权等执行前拒绝不应伪造执行记录。名称冲突返回`409 CONFLICT`，权限不足返回`403 PERMISSION_DENIED`，无效名称返回`400 INVALID_ARGUMENT`。
+
+该操作没有幂等或自动重试保证。断线、超时或结果未知时，Client和Proxy均不得自动重放创建请求，应通过数据库目录查询确认最终状态。
+
+### 4.8 删除数据库
+
+`POST /v2/databases/delete`
+
+仅在`capabilities.databaseDeletion`为`true`时启用。请求体只接受必填字符串`instanceId`和`database`：
+
+```json
+{ "instanceId": "production", "database": "NewDatabase" }
+```
+
+Proxy在执行时重新校验实例授权、实际数据库名称、名称字节上限和所有者权限。维护数据库、模板数据库不可删除。使用已配置的维护连接，在事务外执行安全引用标识符的单条`DROP DATABASE`，不使用`FORCE`、`IF EXISTS`，不终止其他会话。Proxy可以释放自身持有的目标数据库连接池；其他会话仍在使用数据库时，以`409 CONFLICT`拒绝删除。没有所有者权限返回`403 PERMISSION_DENIED`，目标不存在返回`404 NOT_FOUND`。
+
+成功返回HTTP `200`，格式与建库一致，`database.name`为已删除的数据库名，`execution`报告实际的`DROP DATABASE`、维护数据库、耗时及执行状态。失败的执行信息沿用4.7约定。该接口不提供幂等或自动重试保证；超时或断线不代表删除成功或失败。
+
 ## 五、SQL 执行
 
 ### 5.1 请求
 
-`POST /v1/instances/{instanceId}/databases/{database}/queries`
+`POST /v2/queries/execute`
 
 ```json
 {
+  "instanceId": "production",
+  "database": "ABC",
   "sql": "SELECT id, email FROM public.users WHERE id = $1 LIMIT 50",
   "params": [{ "type": "int8", "value": "123" }],
   "readOnly": true,
@@ -136,7 +216,7 @@ Client 负责连接管理、界面和查询编辑；Proxy 负责身份认证、�
 }
 ```
 
-`sql` 为必填的单条 PostgreSQL 语句；`params` 可省略，省略时为空数组；`readOnly` 可省略，默认为 `false`；`timeoutMs` 为可省略的正整数。Proxy 决定超时默认值，并拒绝超过自身限制的请求，不应静默放宽限制。
+`instanceId`、`database`为必填字符串。`sql` 为必填的单条 PostgreSQL 语句；`params` 可省略，省略时为空数组；`readOnly` 可省略，默认为 `false`；`timeoutMs` 为可省略的正整数。Proxy 决定超时默认值，并拒绝超过自身限制的请求，不应静默放宽限制。
 
 `readOnly` 为 `true` 时，Proxy 对 SQL 进行只读分类，分类为非只读时以 `403 PERMISSION_DENIED` 拒绝；通过分类的语句在 PostgreSQL 只读事务中执行。该字段只收紧本次请求的执行范围，不能授予调用者写入权限。实际授权仍由 Proxy 和数据库控制。
 

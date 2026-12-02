@@ -35,14 +35,14 @@ try {
         for (let attempt = 0; attempt < 100 && count(table) < expected; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
         assert.equal(count(table), expected, `${table}请求次数正确`);
     }
-    await page.route('**/v1/**', async route => {
+    await page.route('**/v2/**', async route => {
         const path = new URL(route.request().url()).pathname;
         let body;
-        if (path.endsWith('/schemas')) body = { schemas: [{ name: 'public' }] };
-        else if (path.endsWith('/tables')) body = { tables: ['fresh_rows', 'slow_rows', 'loaded_rows', 'empty_rows', 'failed_rows', 'late_rows']
+        if (path.endsWith('/schemas/list')) body = { schemas: [{ name: 'public' }] };
+        else if (path.endsWith('/tables/list')) body = { tables: ['fresh_rows', 'slow_rows', 'loaded_rows', 'empty_rows', 'failed_rows', 'late_rows']
             .map(name => ({ schema: 'public', name, kind: 'table' })) };
-        else if (path.endsWith('/columns')) body = { columns: [{ name: 'source', type: 'text', nullable: false, primaryKey: false }] };
-        else if (path.endsWith('/queries')) {
+        else if (path.endsWith('/columns/list')) body = { columns: [{ name: 'source', type: 'text', nullable: false, primaryKey: false }] };
+        else if (path.endsWith('/queries/execute')) {
             const request = route.request().postDataJSON();
             const table = request.sql.match(/FROM "public"\."([^"]+)"/)?.[1] || 'raw';
             requests.push({ ...request, table });
@@ -54,8 +54,8 @@ try {
                 return;
             }
             body = { columns: [{ name: 'source', typeOid: 25 }], rows: table === 'empty_rows' ? [] : [[`${table}:${sequence}`]], elapsedMs: 1, truncated: false };
-        } else if (path.endsWith('/databases')) body = { databases: [{ name: 'postgres' }] };
-        else body = { instances: [{ id: 'mock', name: 'mock' }], protocolVersion: '1.0' };
+        } else if (path.endsWith('/databases/list')) body = { databases: [{ name: 'postgres' }] };
+        else body = { instances: [{ id: 'mock', name: 'mock' }], protocolVersion: '2.0' };
         await route.fulfill({ json: body }).catch(() => { /* 被取消的模拟请求无需返回 */ });
     });
     const content = page.locator('[aria-label="查询结果内容"]');

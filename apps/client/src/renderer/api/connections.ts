@@ -23,16 +23,35 @@ export function saveConnections(items: ConnectionConfig[]) {
     localStorage.setItem(key, JSON.stringify(items));
 }
 
-export async function proxyRequest<T>(connection: Extract<ConnectionConfig, { type: 'proxy' }>, path: string, options?: RequestInit): Promise<T> {
+export interface ProxyExecution {
+    database: string;
+    sql: string;
+    elapsedMs: number;
+    status: 'success' | 'error' | 'unknown';
+}
+export class ProxyRequestError extends Error {
+    constructor(message: string, public code: string, public status: number, public execution?: ProxyExecution) {
+        super(message);
+    }
+}
+
+export async function proxyRequest<T>(
+    connection: Extract<ConnectionConfig, { type: 'proxy' }>, path: string,
+    body: Record<string, unknown> = {}, options?: Pick<RequestInit, 'signal'>,
+): Promise<T> {
     const base = new URL(connection.url);
     if (base.protocol !== 'https:' && !(base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))) {
         throw new Error('Proxy 必须使用 HTTPS，本机开发除外');
     }
     const response = await fetch(`${connection.url.replace(/\/$/, '')}${path}`, {
-        ...options, headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
+        ...options, method: 'POST', body: JSON.stringify(body), headers: { 'Authorization': `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || '请求失败');
+    if (!response.ok) {
+        const message = response.status === 404 && path === '/v2/info'
+            ? '当前 Proxy 尚未支持协议 2.0，请同步升级 Proxy' : data.error?.message || '请求失败';
+        throw new ProxyRequestError(message, data.error?.code || 'UNKNOWN', response.status, data.execution);
+    }
     return data as T;
 }
 
@@ -57,6 +76,6 @@ export async function discoverDatabases(connection: ConnectionConfig): Promise<{
         });
     }
     if (!connection.instanceId) throw new Error('请在设置中选择 Proxy 实例');
-    const result = await proxyRequest<{ databases: { name: string }[] }>(connection, `/v1/instances/${encodeURIComponent(connection.instanceId)}/databases`);
+    const result = await proxyRequest<{ databases: { name: string }[] }>(connection, '/v2/databases/list', { instanceId: connection.instanceId });
     return result.databases;
 }

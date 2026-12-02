@@ -4,9 +4,10 @@ import { ArrowUpRight, CaretDown, CaretLeft, CaretRight, CircleNotch, Code, Flop
 import { Database, FileCode2, Folder, Search, Server, Star, Table2, Trash2 } from 'lucide-react';
 
 import { api } from '@/api/request';
-import { databaseConnectionId, loadConnections, resolveDatabaseConnection } from '@/api/connections';
+import { databaseConnectionId, loadConnections, proxyRequest, resolveDatabaseConnection } from '@/api/connections';
 import type { ConnectionConfig } from '@/types/connection';
 import { CodeEditor } from '@/page/workbench/components/codeEditor/CodeEditor';
+import { InstanceManagerDialog } from '@/page/workbench/components/instanceManager/InstanceManagerDialog';
 import { SettingsDialog } from '@/page/settings/SettingsDialog';
 import { Button, ContextMenu, Field, Input, ScrollArea, Select, Switch } from '@/components/base';
 import logo from '@/entry/assets/logo.png';
@@ -124,7 +125,26 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
     const [rightPage, setRightPage] = useState<'query' | 'structure'>('query');
     const [connections, setConnections] = useState<ConnectionConfig[]>([]),
         [connection, setConnection] = useState('');
-    const [unlockedDatabases, setUnlockedDatabases] = useState<Set<string>>(new Set());
+    const [instanceNames, setInstanceNames] = useState<Record<string, string>>({});
+    useEffect(() => {
+        let current = true;
+        for (const config of connections) {
+            if (config.type !== 'proxy') continue;
+            proxyRequest<{ instances: { id: string; name: string }[] }>(config, '/v2/instances/list').then(result => {
+                if (current) setInstanceNames(previous => ({ ...previous,
+                    [config.id]: result.instances.find(item => item.id === config.instanceId)?.name?.trim() || '',
+                }));
+            }).catch(() => { /* 不用实例ID或自造名称替代服务端名称 */ });
+        }
+        return () => { current = false; };
+    }, [connections]);
+    const [managedConnection, setManagedConnection] = useState<ConnectionConfig | null>(null);
+    useEffect(() => {
+        const leave = () => setManagedConnection(null);
+        window.addEventListener('tuskbase:leave-workbench', leave);
+        return () => window.removeEventListener('tuskbase:leave-workbench', leave);
+    }, []);
+    const [writeProtected, setWriteProtected] = useState(true);
     const [activeConnections, setActiveConnections] = useState<string[]>(loadActiveConnections);
     const [treeTables, setTreeTables] = useState<Record<string, Table[]>>({});
     const [treeErrors, setTreeErrors] = useState<Record<string, string>>({});
@@ -186,6 +206,7 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
     useEffect(() => {
         const configs = loadConnections();
         setConnections(configs);
+        setInstanceNames({});
         setActiveConnections(previous => previous.flatMap(value => {
             const selected = resolveDatabaseConnection(value);
             return selected && configs.some(config => config.id === selected.id) ? [databaseConnectionId(selected.id, selected.database)] : [];
@@ -263,7 +284,7 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
             if (version === countVersion.current) setCountBusy(false);
         }
     }
-    async function run(query = builder, runMode = mode, raw = sql, connectionId = connection, readOnly = !unlockedDatabases.has(connectionId)) {
+    async function run(query = builder, runMode = mode, raw = sql, connectionId = connection, readOnly = writeProtected) {
         if (!connectionId || (runMode === 'builder' && !query.table)) return;
         controller.current?.abort();
         const abort = new AbortController();
@@ -319,7 +340,6 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
         setActiveConnections(previous => [...previous, id]);
     }
     function disconnectConnection(id: string) {
-        setUnlockedDatabases(previous => { const next = new Set(previous); next.delete(id); return next; });
         setActiveConnections(previous => previous.filter(item => item !== id));
         closeTabs(tabs.filter(tab => tab.connection !== id));
         if (connection === id && !tabs.some(tab => tab.connection !== id)) setConnection('');
@@ -456,13 +476,19 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
     });
     return (
         <div className="flex h-dvh min-h-160 flex-col overflow-hidden">
+            {managedConnection && <InstanceManagerDialog key={managedConnection.id} connection={managedConnection} instanceName={instanceNames[managedConnection.id] || ''}
+                preferredDatabase={activeConnections.map(resolveDatabaseConnection).find(item => item?.id === managedConnection.id)?.database}
+                active={activeConnections} writeProtected={writeProtected} onWriteProtectedChange={setWriteProtected}
+                onClose={() => setManagedConnection(null)} onConnect={activateConnection}
+                onDeleted={database => disconnectConnection(databaseConnectionId(managedConnection.id, database))} />}
             <div ref={layout.containerRef} style={layout.style} className="flex min-h-0 flex-1 lg:grid lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--workbench-columns)]">
                 <aside id="database-panel" data-workbench-panel aria-label="数据库浏览" className="flex min-h-0 min-w-0 w-56 shrink-0 flex-col border-r border-line bg-panel max-sm:w-44 lg:w-auto lg:border-r-0">
                     <div className="h-9 shrink-0 [-webkit-app-region:drag]" aria-hidden="true" />
                     <div className="flex shrink-0 items-center gap-2 px-4 pt-4 pb-2">
                         <img src={logo} alt="" className="size-11 rounded-lg" />
                         <span className="min-w-0 flex-1 text-[1.2rem] font-semibold tracking-tight">TUSKBASE</span>
-                        <SettingsDialog onChange={() => setProxyVersion((value) => value + 1)} activeConnections={activeConnections} onConnect={activateConnection} />
+                        <SettingsDialog onChange={() => setProxyVersion((value) => value + 1)} activeConnections={activeConnections}
+                            onConnect={activateConnection} instanceNames={instanceNames} />
                     </div>
                     <div className="flex shrink-0 items-center gap-1 px-3 pt-2 pb-2">
                         <div className="relative min-w-0 flex-1">
@@ -482,9 +508,16 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                                 const ids = activeConnections.filter(id => resolveDatabaseConnection(id)?.id === config.id);
                                 const collapsed = collapsedConnections.has(config.id);
                                 return <section key={config.id} className="mb-1 text-base text-gray-600">
-                                    <button type="button" aria-expanded={!collapsed} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left hover:bg-gray-200/60" onClick={() => setCollapsedConnections(previous => { const next = new Set(previous); if (next.has(config.id)) next.delete(config.id); else next.add(config.id); return next; })}>
-                                        {collapsed ? <CaretRight className="size-3.5 shrink-0" /> : <CaretDown className="size-3.5 shrink-0" />}<Server className="size-4 shrink-0" /><span className="truncate">{config.name}</span>
-                                    </button>
+                                    <ContextMenu renderTrigger items={[{ label: '管理实例', onSelect: () => setManagedConnection(config) }]}>
+                                        <button type="button" aria-expanded={!collapsed} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left outline-none hover:bg-gray-200/60 focus-visible:bg-gray-200/60" onClick={() => setCollapsedConnections(previous => { const next = new Set(previous); if (next.has(config.id)) next.delete(config.id); else next.add(config.id); return next; })}>
+                                            {collapsed ? <CaretRight className="size-3.5 shrink-0" /> : <CaretDown className="size-3.5 shrink-0" />}<Server className="size-4 shrink-0" />
+                                            <span className="min-w-0 truncate">{config.name}</span>
+                                            {config.type === 'proxy' && instanceNames[config.id] && <>
+                                                <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-gray-400" />
+                                                <span className="min-w-0 truncate" title={instanceNames[config.id]}>{instanceNames[config.id]}</span>
+                                            </>}
+                                        </button>
+                                    </ContextMenu>
                                     {!collapsed && <div className="ml-4 border-l border-dashed border-gray-300 pl-3">{ids.map(id => {
                                         const database = resolveDatabaseConnection(id)?.database || '';
                                         const allTables = treeTables[id] || [];
@@ -619,12 +652,7 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                             </div>
                             <label className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-sm text-muted">
                                 <span>写保护</span>
-                                <Switch size="sm" aria-label="写保护" checked={!connection || !unlockedDatabases.has(connection)} disabled={!connection || !activeConnections.includes(connection)} onCheckedChange={checked => setUnlockedDatabases(previous => {
-                                    const next = new Set(previous);
-                                    if (checked) next.delete(connection);
-                                    else next.add(connection);
-                                    return next;
-                                })} />
+                                <Switch size="sm" aria-label="写保护" checked={writeProtected} onCheckedChange={setWriteProtected} />
                             </label>
                         </div>
                         {rightPage === 'structure' ? (

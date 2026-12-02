@@ -1,6 +1,6 @@
 {
     "name": "@tuskbase/client",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "private": true,
     "license": "MIT",
     "type": "module",
@@ -19,6 +19,9 @@
         "test:string-preview": "node scripts/jsonStringPreviewCheck.mjs",
         "test:tab-results": "node scripts/tabResultsCheck.mjs",
         "test:sql-history": "node scripts/sqlHistoryCheck.mjs",
+        "test:instance-manager": "node scripts/instanceManagerCheck.mjs",
+        "test:instance-manager:db": "TUSKBASE_INSTANCE_DB_TEST=1 node scripts/instanceManagerCheck.mjs",
+        "test:proxy-integration": "node scripts/proxyIntegrationCheck.mjs",
         "electron": "electron .",
         "start:renderer": "NODE_ENV=development XCONF_PATH=./config/dev.cjs vite",
         "make:mac:arm64": "electron-forge make --platform darwin --arch arm64",

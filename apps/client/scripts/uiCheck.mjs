@@ -196,30 +196,34 @@ try {
     await page.addInitScript(() => localStorage.setItem('tuskbase.connections.v1', JSON.stringify([{ id: 'mock', name: '模拟连接', type: 'proxy', url: 'http://127.0.0.1:31012', token: 'test', instanceId: 'mock', database: 'postgres' }])));
     const queryReadOnly = [];
     const querySql = [];
-    await page.route('**/v1/**', async (route) => {
+    await page.route('**/v2/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
-        if (path.endsWith('/queries')) {
+        if (path.endsWith('/queries/execute')) {
             queryReadOnly.push(route.request().postDataJSON().readOnly);
             querySql.push(route.request().postDataJSON().sql);
         }
         let body;
-        if (path === '/v1/info') body = { protocolVersion: '1.0' };
-        else if (path === '/v1/instances') body = { instances: [{ id: 'mock', name: '模拟连接' }] };
-        else if (path.endsWith('/databases')) body = { databases: [{ name: 'postgres' }] };
-        else if (path.endsWith('/schemas')) body = { schemas: [{ name: 'public' }] };
-        else if (path.endsWith('/tables')) body = { tables: [{ schema: 'public', name: 'demo_rows', kind: 'table' }, ...Array.from({ length: 100 }, (_, i) => ({ schema: 'public', name: `table_${i}`, kind: 'table' }))] };
-        else if (path.endsWith('/columns')) body = { columns: [{ name: 'id', type: 'integer', nullable: false, primaryKey: true }] };
-        else if (path.endsWith('/queries') && route.request().postDataJSON().sql.startsWith('SELECT COUNT(*)')) body = { columns: [{ name: 'count' }], rows: [['12345']], elapsedMs: 1, truncated: false };
+        if (path === '/v2/info') body = { protocolVersion: '2.0' };
+        else if (path === '/v2/instances/list') body = { instances: [{ id: 'mock', name: '模拟实例' }] };
+        else if (path.endsWith('/databases/list')) body = { databases: [{ name: 'postgres' }] };
+        else if (path.endsWith('/schemas/list')) body = { schemas: [{ name: 'public' }] };
+        else if (path.endsWith('/tables/list')) body = { tables: [{ schema: 'public', name: 'demo_rows', kind: 'table' }, ...Array.from({ length: 100 }, (_, i) => ({ schema: 'public', name: `table_${i}`, kind: 'table' }))] };
+        else if (path.endsWith('/columns/list')) body = { columns: [{ name: 'id', type: 'integer', nullable: false, primaryKey: true }] };
+        else if (path.endsWith('/queries/execute') && route.request().postDataJSON().sql.startsWith('SELECT COUNT(*)')) body = { columns: [{ name: 'count' }], rows: [['12345']], elapsedMs: 1, truncated: false };
         else body = { columns: [{ name: 'id', typeOid: 23 }, { name: 'payload', typeOid: 3802 }, { name: 'plain', typeOid: 25 }, { name: 'invalid', typeOid: 114 }], rows: [['1', '{"nested":1}', '{"plain":2}', '{bad']], elapsedMs: 1, truncated: false };
         await route.fulfill({ json: body });
     });
     await page.goto(base + '/');
     await page.getByRole('button', { name: '设置', exact: true }).click();
+    const connectionName = page.getByRole('dialog').locator('[aria-label="连接名称"]');
+    await connectionName.getByText('模拟实例', { exact: true }).waitFor();
+    assert.equal(await connectionName.getByText('模拟连接', { exact: true }).count(), 1, '连接管理独立展示Proxy名称');
+    assert.equal(await connectionName.locator('span[aria-hidden="true"]').count(), 1, 'Proxy名称与真实实例名通过CSS分隔和间距排列');
     await page.getByRole('button', { name: '连接 模拟连接', exact: true }).click();
     await page.getByLabel('选择数据库').click();
     await page.getByRole('option', { name: 'postgres', exact: true }).click();
     await page.getByRole('button', { name: '连接', exact: true }).click();
-    await page.getByRole('button', { name: '模拟连接', exact: true }).waitFor();
+    await page.getByRole('button', { name: /^模拟连接/ }).waitFor();
     const tree = page.getByRole('navigation', { name: '数据表' });
     const viewport = tree.locator('..').locator('..');
     const schema = page.getByRole('button', { name: 'public', exact: true });

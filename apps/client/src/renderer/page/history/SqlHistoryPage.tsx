@@ -9,7 +9,7 @@ import { listSqlHistory, sqlHistoryRevision, sqlHistoryStorageError, subscribeSq
 import { cn } from '@/utils/cn';
 
 const statuses = { running: '执行中', success: '成功', error: '失败', unknown: '结果未知' };
-const sources = { builder: 'Query Builder', raw: 'Raw SQL', count: 'Count', system: '系统查询', transaction: '事务' };
+const sources = { builder: 'Query Builder', raw: 'Raw SQL', count: 'Count', system: '系统查询', transaction: '事务', management: '实例管理' };
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
 });
