@@ -14,11 +14,11 @@
 
 ### 1.2 数据目录
 
-未打包运行时，主进程在初始化前将`userData`固定为系统应用数据目录下的`tuskbase-dev`。macOS上为`~/Library/Application Support/tuskbase-dev`。正式版沿用Electron默认行为，当前目录为`~/Library/Application Support/tuskbase`，本开发配置不改变正式版行为。
+正式版应用名为`Tuskbase`，开发版为`Tuskbase Dev`。主进程在初始化前根据应用名称设置独立的`userData`目录；macOS上分别为`~/Library/Application Support/Tuskbase`和`~/Library/Application Support/Tuskbase Dev`。
 
-连接、标签、布局和保存的查询使用Local Storage，保存在用户数据目录下，不在应用包内。修改`name`、`productName`或打包配置时，保留开发目录约定和开发页面地址；不要让开发版与正式版共用数据目录。
+产品名称统一定义在`apps/client/package.json`的`productName`中，开发版追加` Dev`。主进程名称、数据目录与打包应用名从该配置派生；包名、命令和仓库名保持小写。更改命名后使用对应目录，不自动迁移旧数据。
 
-旧开发版曾使用`~/Library/Application Support/@tuskbase/client`。需要恢复旧数据时，退出所有使用旧目录和目标目录的开发实例，先备份目标目录，再将旧目录下的`Local Storage`复制到`tuskbase-dev`下。目标已有数据时不要直接覆盖；迁移后重启检查连接，保留旧目录直到确认恢复。存储中包含明文凭据，不要提交到Git或粘贴进日志。
+连接、标签、布局和保存的查询使用Local Storage，SQL执行记录使用IndexedDB，均保存在用户数据目录下，不在应用包内。开发版与正式版不共用数据。存储中包含明文凭据，不要提交到Git或粘贴进日志。
 
 ## 二、Proxy
 

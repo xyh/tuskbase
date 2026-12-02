@@ -1,6 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Database, Gear, HardDrives, PencilSimple, Plug, Plus, Trash, X } from '@phosphor-icons/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { loadConnections, proxyRequest, saveConnections } from '@/api/connections';
 import { Button, Field, Input, ScrollArea, Select, Tag } from '@/components/base';
@@ -19,6 +19,11 @@ export function SettingsDialog({ onChange, activeConnections, onConnect }: { onC
     const [testing, setTesting] = useState(false);
     const [instances, setInstances] = useState<{ id: string; name: string }[]>([]);
 
+    useEffect(() => {
+        const leave = () => { setOpen(false); setPickerConnection(null); setEditing(null); };
+        window.addEventListener('tuskbase:leave-workbench', leave);
+        return () => window.removeEventListener('tuskbase:leave-workbench', leave);
+    }, []);
     const testVersion = useRef(0);
     function invalidateInstances() {
         testVersion.current++;

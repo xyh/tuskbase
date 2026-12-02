@@ -1,4 +1,4 @@
-# tuskbase
+# Tuskbase
 
 PostgreSQL 工作台 Client，支持直连 PostgreSQL，也可通过 HTTP 协议连接独立的 tuskproxy 或兼容 Proxy。当前只有 Electron Client，没有独立网页端。
 

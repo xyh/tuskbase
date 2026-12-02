@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { ArrowUpRight, CaretDown, CaretLeft, CaretRight, CircleNotch, Code, FloppyDisk,Funnel, ListNumbers, Play, Plug, Plus, SortAscending, Timer, Table as TableIcon, X } from '@phosphor-icons/react';
 import { Database, FileCode2, Folder, Search, Server, Star, Table2, Trash2 } from 'lucide-react';
@@ -29,7 +29,7 @@ function loadFavorites(): Set<string> {
         return new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
     } catch { return new Set(); }
 }
-const tableKey = (connection: string, table: Table) => JSON.stringify([connection, table.schema, table.name]);
+const tableKey = (connection: string, table: Pick<Table, 'schema' | 'name'>) => JSON.stringify([connection, table.schema, table.name]);
 const activeConnectionsKey = 'tuskbase.active-connections.v1';
 function loadActiveConnections(): string[] {
     try {
@@ -38,7 +38,15 @@ function loadActiveConnections(): string[] {
     } catch { return []; }
 }
 type WorkspaceTab = { id: string; connection: string; builder: Builder; mode: 'builder' | 'raw'; sql: string };
-type TabSnapshot = { result: QueryResult | null; countTarget: { query: Builder; connection: string } | null; totalCount: string | null; countError: string; error: string };
+type TabLoadStatus = 'idle' | 'loading' | 'loaded' | 'error';
+type TabSnapshot = {
+    loadStatus: TabLoadStatus;
+    result: QueryResult | null;
+    countTarget: { query: Builder; connection: string } | null;
+    totalCount: string | null;
+    countError: string;
+    error: string;
+};
 const tabsKey = 'tuskbase.tabs.v1';
 function loadTabs(): { tabs: WorkspaceTab[]; active: string | null } {
     try {
@@ -108,7 +116,7 @@ function isSavedBuilder(value: unknown) {
 function format(v: unknown) {
     return v === null ? 'NULL' : typeof v === 'object' ? JSON.stringify(v) : String(v);
 }
-export function WorkbenchPage() {
+export function WorkbenchPage({ active = true }: { active?: boolean }) {
     const [proxyVersion, setProxyVersion] = useState(0);
     const [initialTabs] = useState(loadTabs);
     const [tabs, setTabs] = useState<WorkspaceTab[]>(initialTabs.tabs);
@@ -147,9 +155,11 @@ export function WorkbenchPage() {
         [mode, setMode] = useState<'builder' | 'raw'>(() => initialTabs.tabs.find((t) => t.id === initialTabs.active)?.mode || 'builder'),
         [sql, setSql] = useState(() => initialTabs.tabs.find((t) => t.id === initialTabs.active)?.sql || 'SELECT current_database(), version();');
     const [result, setResult] = useState<QueryResult | null>(null),
-        [busy, setBusy] = useState(false),
+        [loadStatus, setLoadStatus] = useState<TabLoadStatus>('idle'),
         [error, setError] = useState(''),
         [notice, setNotice] = useState('');
+    const busy = loadStatus === 'loading';
+    const isLoaded = loadStatus === 'loaded';
     const [countTarget, setCountTarget] = useState<{ query: Builder; connection: string } | null>(null);
     const [totalCount, setTotalCount] = useState<string | null>(null);
     const [countBusy, setCountBusy] = useState(false);
@@ -253,13 +263,13 @@ export function WorkbenchPage() {
             if (version === countVersion.current) setCountBusy(false);
         }
     }
-    async function run(query = builder, runMode = mode, raw = sql, connectionId = connection) {
+    async function run(query = builder, runMode = mode, raw = sql, connectionId = connection, readOnly = !unlockedDatabases.has(connectionId)) {
         if (!connectionId || (runMode === 'builder' && !query.table)) return;
         controller.current?.abort();
         const abort = new AbortController();
         controller.current = abort;
         const version = ++requestVersion.current;
-        setBusy(true);
+        setLoadStatus('loading');
         setError('');
         setNotice('');
         setResult(null);
@@ -268,19 +278,40 @@ export function WorkbenchPage() {
             const data = await api<QueryResult>(`/api/${connectionId}/query`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(runMode === 'builder' ? { mode: 'builder', query, readOnly: !unlockedDatabases.has(connectionId) } : { mode: 'raw', sql: raw, readOnly: !unlockedDatabases.has(connectionId) }),
+                body: JSON.stringify(runMode === 'builder' ? { mode: 'builder', query, readOnly } : { mode: 'raw', sql: raw, readOnly }),
                 signal: abort.signal,
             });
             if (version === requestVersion.current) {
                 setResult(data);
+                setLoadStatus('loaded');
                 if (runMode === 'builder') setCountTarget({ query: structuredClone(query), connection: connectionId });
             }
         } catch (e) {
-            if (version === requestVersion.current && !(e instanceof DOMException && e.name === 'AbortError')) setError(e instanceof Error ? e.message : '查询失败');
+            if (version === requestVersion.current) {
+                if (e instanceof DOMException && e.name === 'AbortError') setLoadStatus('idle');
+                else {
+                    setError(e instanceof Error ? e.message : '查询失败');
+                    setLoadStatus('error');
+                }
+            }
         } finally {
-            if (version === requestVersion.current) setBusy(false);
+            if (version === requestVersion.current) controller.current = null;
         }
     }
+    // 所有激活入口共用补载生命周期；不以result是否为null判断，也不因编辑查询条件而自动重跑
+    const loadActiveTab = useEffectEvent(() => {
+        const tab = tabs.find(item => item.id === activeTab);
+        if (!tab || tab.connection !== connection || !activeConnections.includes(connection) || loadStatus !== 'idle') return;
+        if (controller.current && !controller.current.signal.aborted) return;
+        void run(builder, mode, sql, connection, true);
+    });
+    useEffect(() => {
+        loadActiveTab();
+    }, [activeTab, connection, activeConnections, loadStatus]);
+    useEffect(() => () => {
+        controller.current?.abort();
+        requestVersion.current++;
+    }, []);
     async function activateConnection(id: string) {
         if (activeConnections.includes(id)) return;
         const tables = await api<Table[]>(`/api/${id}/tables`);
@@ -295,13 +326,14 @@ export function WorkbenchPage() {
     }
     function activateTab(tab: WorkspaceTab) {
         if (tab.id === activeTab) return;
-        if (activeTab) snapshots.current.set(activeTab, { result, countTarget, totalCount, countError, error });
+        if (activeTab) snapshots.current.set(activeTab, { loadStatus: busy ? 'idle' : loadStatus, result, countTarget, totalCount, countError, error });
         const snapshot = snapshots.current.get(tab.id);
         controller.current?.abort();
         requestVersion.current++;
-        setBusy(false);
+        controller.current = null;
         if (tab.connection !== connection || tab.builder.schema !== builder.schema || tab.builder.table !== builder.table) setColumns([]);
         setResult(snapshot?.result ?? null);
+        setLoadStatus(snapshot?.loadStatus ?? 'idle');
         clearCount();
         setCountTarget(snapshot?.countTarget ?? null);
         setTotalCount(snapshot?.totalCount ?? null);
@@ -315,12 +347,10 @@ export function WorkbenchPage() {
         setName('');
     }
     function selectTab(tab: WorkspaceTab) {
-        const isActive = tab.id === activeTab;
-        const needsQuery = isActive ? !result && !busy : !snapshots.current.get(tab.id)?.result;
+        const previousStatus = tab.id === activeTab ? loadStatus : snapshots.current.get(tab.id)?.loadStatus;
         activateTab(tab);
-        if (needsQuery && activeConnections.includes(tab.connection)) {
-            void run(isActive ? builder : tab.builder, isActive ? mode : tab.mode, isActive ? sql : tab.sql, tab.connection);
-        }
+        // 显式点击失败的Tab允许重试，生命周期本身不会自动循环重试
+        if (previousStatus === 'error') setLoadStatus('idle');
     }
     function openTable(table: Table, connectionId = connection) {
         const id = JSON.stringify([connectionId, table.schema, table.name]);
@@ -343,7 +373,7 @@ export function WorkbenchPage() {
         else {
             controller.current?.abort();
             requestVersion.current++;
-            setActiveTab(null); setBuilder(initial); setColumns([]); setResult(null); clearCount(); setBusy(false); setError('');
+            setActiveTab(null); setBuilder(initial); setColumns([]); setResult(null); clearCount(); setLoadStatus('idle'); setError('');
         }
     }
     function closeTab(id: string) {
@@ -352,13 +382,13 @@ export function WorkbenchPage() {
     // Command+W 关闭当前标签，不关闭工作台窗口
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'w') return;
+            if (!active || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'w') return;
             event.preventDefault();
             if (activeTab) closeTab(activeTab);
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [activeTab, tabs]);
+    }, [active, activeTab, tabs]);
 
     function change(patch: Partial<Builder>) {
         setBuilder((q) => ({ ...q, ...patch, offset: patch.offset ?? 0 }));
@@ -402,7 +432,7 @@ export function WorkbenchPage() {
         setConnection(savedId);
         controller.current?.abort();
         requestVersion.current++;
-        setBusy(false);
+        setLoadStatus('idle');
         setMode(s.mode);
         if (savedId !== connection || s.builder.table !== builder.table || s.builder.schema !== builder.schema) setColumns([]);
         setBuilder(s.builder);
@@ -416,7 +446,7 @@ export function WorkbenchPage() {
     const canRun = activeConnections.includes(connection) && (mode === 'raw' ? !!sql.trim() : !!builder.table);
     useEffect(() => {
         function onKeyDown(event: KeyboardEvent) {
-            if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'r') return;
+            if (!active || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'r') return;
             if (document.querySelector('[role="dialog"]')) return;
             event.preventDefault();
             if (rightPage === 'query' && canRun && !busy) void run();
@@ -509,7 +539,11 @@ export function WorkbenchPage() {
                             <div className="flex w-max items-center gap-1" role="tablist" aria-label="打开的表">
                                 {tabs.map((tab, index) => (
                                     <ContextMenu key={tab.id} items={[
-                                        { label: '关闭', onSelect: () => closeTab(tab.id) },
+                                        {
+                                            label: favorites.has(tableKey(tab.connection, { schema: tab.builder.schema, name: tab.builder.table })) ? '取消收藏' : '收藏',
+                                            onSelect: () => toggleFavorite(tableKey(tab.connection, { schema: tab.builder.schema, name: tab.builder.table })),
+                                        },
+                                        { label: '关闭', separatorBefore: true, onSelect: () => closeTab(tab.id) },
                                         { label: '关闭其他', disabled: tabs.length < 2, onSelect: () => closeTabs([tab]) },
                                         { label: '关闭左侧', disabled: index === 0, onSelect: () => closeTabs(tabs.slice(index)) },
                                         { label: '关闭右侧', disabled: index === tabs.length - 1, onSelect: () => closeTabs(tabs.slice(0, index + 1)) },
@@ -532,11 +566,13 @@ export function WorkbenchPage() {
                         )}
                         {busy ? (
                             <Empty title="正在执行查询…" text="查询超时上限 15 秒。" />
-                        ) : result ? (
+                        ) : isLoaded && result ? (
                             <ResultTable result={result} offset={mode === 'builder' ? builder.offset : 0} />
+                        ) : loadStatus === 'error' ? (
+                            <Empty title="查询失败" text="请检查错误信息后重新运行。" />
                         ) : (
                             <Empty
-                                title={connection ? '从一张表开始' : '连接你的 PostgreSQL'}
+                                title={activeTab ? '等待加载表格' : connection ? '从一张表开始' : '连接你的 PostgreSQL'}
                                 text={connection ? '在左侧选择数据表，或在右侧编写 SQL。' : '配置 Proxy 后即可浏览数据库。'}
                             />
                         )}

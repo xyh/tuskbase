@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { Dialog } from '@base-ui/react/dialog';
-import { Braces, Check, Copy, TextWrap, X } from 'lucide-react';
+import { Braces, TextWrap, X } from 'lucide-react';
 
 import { Button } from '@/components/base';
 import { CodeEditor } from '@/page/workbench/components/codeEditor/CodeEditor';
+import type { JsonStringTarget } from '@/page/workbench/components/codeEditor/jsonStringInspection';
+import { JsonPreviewSplit } from '@/page/workbench/components/resultTable/JsonPreviewSplit';
+import { PreviewCopyButton } from '@/page/workbench/components/resultTable/PreviewCopyButton';
+import { StringPreviewPanel } from '@/page/workbench/components/resultTable/StringPreviewPanel';
+import { cn } from '@/utils/cn';
 
 const wordWrapKey = 'tuskbase.json-viewer.word-wrap';
 
@@ -16,6 +21,7 @@ interface RowJsonDialogProps {
 
 export function RowJsonDialog({ row, cell, onClose }: RowJsonDialogProps) {
     const [parseJson, setParseJson] = useState(false);
+    const [inspected, setInspected] = useState<JsonStringTarget | null>(null);
     const [wrap, setWrap] = useState(() => {
         try { return localStorage.getItem(wordWrapKey) === 'true'; } catch { return false; }
     });
@@ -32,11 +38,16 @@ export function RowJsonDialog({ row, cell, onClose }: RowJsonDialogProps) {
         return [column, original];
     })), null, 2);
     const value = cell ? formatCellJson(cell.value) : rowValue;
-    return <Dialog.Root open={row !== null || !!cell} onOpenChange={open => { if (!open) onClose(); }}>
+    return <Dialog.Root open={row !== null || !!cell} onOpenChange={open => {
+        if (!open) { setInspected(null); onClose(); }
+    }}>
         <Dialog.Portal>
             <Dialog.Backdrop forceRender data-testid="row-json-backdrop" className="fixed inset-0 z-50 bg-black/30" />
             <Dialog.Viewport className="fixed inset-0 z-50 flex items-center justify-center p-5">
-                <Dialog.Popup className="flex h-[min(80rem,92vh)] w-full max-w-[90rem] flex-col overflow-hidden rounded-3xl border border-line bg-white shadow-xl outline-none">
+                <Dialog.Popup className={cn(
+                    'flex h-[min(80rem,92vh)] w-full flex-col overflow-hidden rounded-3xl border border-line bg-white shadow-xl outline-none',
+                    inspected ? 'max-w-[110rem]' : 'max-w-[70rem]',
+                )}>
                     <div className="flex h-14 shrink-0 items-center justify-between border-b border-line pl-5 pr-2">
                         <div className="min-w-0 flex-1">
                             <Dialog.Title className="text-lg font-medium">{cell ? '查看单元格 JSON' : '查看整行 JSON'}</Dialog.Title>
@@ -51,7 +62,7 @@ export function RowJsonDialog({ row, cell, onClose }: RowJsonDialogProps) {
                                         isActive={parseJson}
                                         aria-label="解析 JSON 字段"
                                         title="解析 JSON 字段"
-                                        onPress={() => setParseJson(!parseJson)}
+                                        onPress={() => { setInspected(null); setParseJson(!parseJson); }}
                                     ><Braces className="size-4" /></Button>
                                 )
                             }
@@ -67,59 +78,27 @@ export function RowJsonDialog({ row, cell, onClose }: RowJsonDialogProps) {
                             <Dialog.Close render={<Button appearance="ghost" isIconOnly aria-label="关闭 JSON"><X className="size-4" /></Button>} />
                         </div>
                     </div>
-                    <div className="min-h-0 flex-1 pb-5">
-                        <CodeEditor
-                            value={value ?? ''}
-                            language="json"
-                            label="JSON 内容"
-                            readOnly
-                            wrap={wrap}
-                            overlay={<PreviewCopyButton key={parseJson ? 'parsed' : 'raw'} value={value ?? ''} />}
+                    <div className="min-h-0 flex-1">
+                        <JsonPreviewSplit
+                            primary={
+                                <CodeEditor
+                                    value={value ?? ''}
+                                    language="json"
+                                    label="JSON 内容"
+                                    readOnly
+                                    wrap={wrap}
+                                    onInspectString={setInspected}
+                                    inspectedString={inspected}
+                                    overlay={<PreviewCopyButton key={parseJson ? 'parsed' : 'raw'} value={value ?? ''} />}
+                                />
+                            }
+                            secondary={inspected && <StringPreviewPanel key={inspected.from} target={inspected} onClose={() => setInspected(null)} />}
                         />
                     </div>
                 </Dialog.Popup>
             </Dialog.Viewport>
         </Dialog.Portal>
     </Dialog.Root>;
-}
-
-// 直接复制编辑器的输入文本，不从DOM取值，避免受换行、折叠和滚动影响
-function PreviewCopyButton({ value }: { value: string }) {
-    const [status, setStatus] = useState<'idle' | 'copied' | 'error'>('idle');
-    const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const label = status === 'copied' ? '已复制' : status === 'error' ? '复制失败，点击重试' : '复制 JSON';
-
-    useEffect(() => () => clearTimeout(resetTimer.current), []);
-
-    async function copyPreview() {
-        try {
-            await navigator.clipboard.writeText(value);
-            setStatus('copied');
-            clearTimeout(resetTimer.current);
-            resetTimer.current = setTimeout(() => setStatus('idle'), 1500);
-        } catch {
-            setStatus('error');
-            clearTimeout(resetTimer.current);
-            resetTimer.current = setTimeout(() => setStatus('idle'), 3000);
-        }
-    }
-
-    return (
-        <>
-            <Button
-                appearance="ghost"
-                isIconOnly
-                aria-label={label}
-                title={label}
-                onPress={() => void copyPreview()}
-                className="bg-white/95 motion-reduce:transition-none"
-            >
-                {status === 'copied' && <Check className="size-4" />}
-                {status !== 'copied' && <Copy className="size-4" />}
-            </Button>
-            <span role="status" className="sr-only">{status !== 'idle' && label}</span>
-        </>
-    );
 }
 
 function formatCellJson(value: unknown): string {

@@ -2,7 +2,7 @@
 
 ## 一、范围
 
-tuskbase 只有 Electron Client，没有独立网页端。Renderer 开发服务器仅用于开发，不是交付入口。本流程在 macOS 上生成 arm64 和 x64 安装包，不上传、不自动升版、不提交或推送 Git，也不签名或公证。
+Tuskbase 只有 Electron Client，没有独立网页端。Renderer 开发服务器仅用于开发，不是交付入口。本流程在 macOS 上生成 arm64 和 x64 安装包，不上传、不自动升版、不提交或推送 Git，也不签名或公证。
 
 ## 二、执行
 

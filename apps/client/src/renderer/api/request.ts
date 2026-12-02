@@ -1,5 +1,7 @@
 import { loadConnections, proxyRequest, resolveDatabaseConnection } from '@/api/connections';
 import { compileBuilder } from '@/page/workbench/service/query';
+import type { SqlHistoryContext } from '@/service/sqlHistory';
+import { recordSqlExecution } from '@/service/sqlHistory';
 
 export async function api<T>(url: string, options?: RequestInit): Promise<T> {
     const connections = loadConnections();
@@ -12,18 +14,19 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
     if (!connection) throw new Error('连接不存在');
     const database = selected?.database || (connection.type === 'direct' ? connection.direct.database : connection.database);
     if (!database) throw new Error('请先选择数据库');
+    const history: SqlHistoryContext = { connectionId: connection.id, connectionName: connection.name, database, source: 'system' };
     if (connection.type === 'direct') {
         const direct = { ...connection.direct, database };
         const db = window.tuskbase?.database;
         if (!db) throw new Error('数据库直连需要在 Client 中使用');
-        if (action === 'tables') return await db.tables(direct) as T;
+        if (action === 'tables') return await db.tables(direct, history) as T;
         if (action === 'columns') {
             const params = new URLSearchParams(query);
-            return await db.columns(direct, params.get('schema') || '', params.get('table') || '') as T;
+            return await db.columns(direct, params.get('schema') || '', params.get('table') || '', history) as T;
         }
         const body = JSON.parse(String(options?.body));
         const sql = body.mode === 'builder' || body.mode === 'count' ? compileBuilder(body.query, undefined, false, body.mode === 'count') : { text: body.sql, values: [] };
-        return await db.query(direct, sql.text, sql.values, body.readOnly) as T;
+        return await db.query(direct, sql.text, sql.values, body.readOnly, { ...history, source: body.mode }) as T;
     }
     if (!connection.instanceId || !database) throw new Error('请在设置中编辑 Proxy 连接并选择数据库');
     const root = `/v1/instances/${encodeURIComponent(connection.instanceId)}/databases/${encodeURIComponent(database)}`;
@@ -38,6 +41,10 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
     }
     const body = JSON.parse(String(options?.body));
     const compiled = body.mode === 'builder' || body.mode === 'count' ? compileBuilder(body.query, undefined, false, body.mode === 'count') : { text: body.sql, values: [] };
-    const result = await proxyRequest<{ columns: { name: string; typeOid?: number }[]; rows: unknown[][]; elapsedMs: number; truncated: boolean }>(connection, `${root}/queries`, { ...options, body: JSON.stringify({ sql: compiled.text, params: compiled.values.map(value => ({ type: 'text', value })), readOnly: body.readOnly }) });
+    const result = await recordSqlExecution({ ...history, source: body.mode }, compiled.text, compiled.values, () =>
+        proxyRequest<{ columns: { name: string; typeOid?: number }[]; rows: unknown[][]; elapsedMs: number; truncated: boolean }>(connection, `${root}/queries`, {
+            ...options, body: JSON.stringify({ sql: compiled.text, params: compiled.values.map(value => ({ type: 'text', value })), readOnly: body.readOnly }),
+        }),
+    );
     return { ...result, columns: result.columns.map(c => c.name), columnTypeOids: result.columns.map(c => c.typeOid) } as T;
 }

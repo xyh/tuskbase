@@ -30,6 +30,11 @@ export function ResultTable({ result, offset }: ResultTableProps) {
     const headerRef = useRef<HTMLDivElement>(null);
     const [jsonRow, setJsonRow] = useState<{ columns: string[]; values: unknown[]; typeOids?: (number | undefined)[] } | null>(null);
     const [jsonCell, setJsonCell] = useState<{ column: string; value: unknown } | null>(null);
+    useEffect(() => {
+        const leave = () => { setJsonRow(null); setJsonCell(null); };
+        window.addEventListener('tuskbase:leave-workbench', leave);
+        return () => window.removeEventListener('tuskbase:leave-workbench', leave);
+    }, []);
     const [widths, setWidths] = useState<number[]>([]);
     const [tableWidth, setTableWidth] = useState(0);
 

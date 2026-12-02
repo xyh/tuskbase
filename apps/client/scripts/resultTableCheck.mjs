@@ -3,6 +3,15 @@ import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
+// 编辑器内有悬浮操作控件，断言正文时排除控件文本
+async function editorText(editor) {
+    return editor.evaluate(element => Array.from(element.querySelectorAll('.cm-line'), line => {
+        const content = line.cloneNode(true);
+        content.querySelectorAll('.json-string-view-anchor').forEach(control => control.remove());
+        return content.textContent;
+    }).join('\n'));
+}
+
 const result = {
     columns: ['文本', '空值', '对象', '数字', '空字符串', '布尔值'],
     rows: [['中文内容 ' + 'long value '.repeat(80), null, { hello: '世界' }, 0, '', false]],
@@ -172,7 +181,7 @@ try {
     await dialog.waitFor();
     assert.equal(await dialog.getByText('JSONB 对象', { exact: true }).count(), 0, '移除标题下方的字段名');
     assert.equal(await dialog.getByRole('button', { name: '解析 JSON 字段' }).count(), 0, '单元格JSON直接解析');
-    assert.deepEqual(JSON.parse(await dialog.locator('.cm-content').innerText()), { name: '张三', roles: ['admin'] });
+    assert.deepEqual(JSON.parse(await editorText(dialog.locator('.cm-content'))), { name: '张三', roles: ['admin'] });
     await dialog.getByRole('button', { name: '复制 JSON', exact: true }).click();
     await dialog.getByRole('button', { name: '已复制', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), JSON.stringify({ name: '张三', roles: ['admin'] }, null, 2), '复制单元格当前格式化JSON');
@@ -192,7 +201,7 @@ try {
         await cells.nth(index).click({ button: 'right' });
         await page.getByRole('menuitem', { name: '查看单元格 JSON' }).click();
         await dialog.waitFor();
-        assert.deepEqual(JSON.parse(await dialog.locator('.cm-content').innerText()), expected, 'JSON对象、null和数组独立查看');
+        assert.deepEqual(JSON.parse(await editorText(dialog.locator('.cm-content'))), expected, 'JSON对象、null和数组独立查看');
         await page.getByRole('button', { name: '关闭 JSON' }).click();
     }
     for (const [index, preview] of [[4, 'NULL'], [7, '"null"'], [8, '""']]) {
@@ -205,14 +214,14 @@ try {
     assert.equal(await page.getByRole('menuitem', { name: /^复制单元格内容/ }).count(), 0, '行号不提供单元格复制');
     await page.getByRole('menuitem', { name: '查看整行 JSON' }).click();
     await dialog.waitFor();
-    const rowContent = JSON.parse(await dialog.locator('.cm-content').innerText());
+    const rowContent = JSON.parse(await editorText(dialog.locator('.cm-content')));
     assert.equal(Object.keys(rowContent).length, jsonResult.columns.length, '整行JSON包含全部字段');
     await dialog.getByRole('button', { name: '复制 JSON', exact: true }).click();
     const rawText = JSON.stringify(rowContent, null, 2);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), rawText, '解析关闭时复制字符串形式');
     assert.equal(typeof rowContent['JSONB 对象'], 'string');
     await dialog.getByRole('button', { name: '解析 JSON 字段' }).click();
-    const parsedContent = JSON.parse(await dialog.locator('.cm-content').innerText());
+    const parsedContent = JSON.parse(await editorText(dialog.locator('.cm-content')));
     assert.deepEqual(parsedContent['JSONB 对象'], { name: '张三', roles: ['admin'] });
     const parsedText = JSON.stringify(parsedContent, null, 2);
     await dialog.getByRole('button', { name: '复制 JSON', exact: true }).click();

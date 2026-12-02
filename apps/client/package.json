@@ -1,6 +1,6 @@
 {
     "name": "@tuskbase/client",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "private": true,
     "type": "module",
     "engines": {
@@ -15,6 +15,9 @@
         "lint:fix": "eslint . --fix",
         "test:ui": "node scripts/uiCheck.mjs",
         "test:result-table": "node scripts/resultTableCheck.mjs",
+        "test:string-preview": "node scripts/jsonStringPreviewCheck.mjs",
+        "test:tab-results": "node scripts/tabResultsCheck.mjs",
+        "test:sql-history": "node scripts/sqlHistoryCheck.mjs",
         "electron": "electron .",
         "start:renderer": "NODE_ENV=development XCONF_PATH=./config/dev.cjs vite",
         "make:mac:arm64": "electron-forge make --platform darwin --arch arm64",
@@ -25,14 +28,18 @@
         "@codemirror/lang-json": "^6.0.2",
         "@codemirror/lang-sql": "^6.10.0",
         "@codemirror/language": "^6.13.1",
+        "@codemirror/view": "^6.44.2",
         "@phosphor-icons/react": "^2.1.10",
         "@uiw/react-codemirror": "^4.25.13",
         "cn": "^0.5.2",
+        "dompurify": "^3.5.0",
         "lucide-react": "^1.84.0",
         "pg": "^8.23.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
-        "react-router": "^7.18.7"
+        "react-markdown": "^10.1.0",
+        "react-router": "^7.18.7",
+        "remark-gfm": "^4.0.1"
     },
     "devDependencies": {
         "@electron-forge/cli": "^8.0.1",
@@ -58,5 +65,5 @@
         "vite": "^8.4.0"
     },
     "main": "src/main/index.cjs",
-    "productName": "tuskbase"
+    "productName": "Tuskbase"
 }

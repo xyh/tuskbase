@@ -1,13 +1,41 @@
 const { Client } = require('pg');
+const { randomUUID } = require('node:crypto');
 
 // runDirect 每次操作使用独立连接，关闭窗口后不保留数据库连接
-async function runDirect(config, operation, args = {}) {
+async function runDirect(config, operation, args = {}, onRecord) {
     const client = new Client({
         host: config.host, port: config.port, database: config.database,
         user: config.username, password: config.password,
         ssl: config.ssl === 'require' ? { rejectUnauthorized: true } : false,
         connectionTimeoutMillis: 5000, statement_timeout: 15000,
     });
+    if (onRecord) {
+        const execute = client.query.bind(client);
+        const context = args.history || {};
+        client.query = async (...queryArgs) => {
+            const query = queryArgs[0];
+            const sql = typeof query === 'string' ? query : query.text;
+            const record = {
+                id: randomUUID(), startedAt: Date.now(), sql,
+                parameters: (typeof query === 'string' ? queryArgs[1] : query.values) || [],
+                connectionId: typeof context.connectionId === 'string' ? context.connectionId : `${config.host}:${config.port}/${config.username}`,
+                connectionName: typeof context.connectionName === 'string' ? context.connectionName : `${config.host}:${config.port}`,
+                database: config.database,
+                source: /^(BEGIN|COMMIT)\b/i.test(sql) ? 'transaction' : operation === 'query' ? context.source || 'raw' : 'system',
+                status: 'running',
+            };
+            onRecord(record);
+            const start = performance.now();
+            try {
+                const result = await execute(...queryArgs);
+                onRecord({ ...record, status: 'success', elapsedMs: Math.round(performance.now() - start), rowCount: result.rowCount ?? undefined });
+                return result;
+            } catch (error) {
+                onRecord({ ...record, status: 'error', elapsedMs: Math.round(performance.now() - start), error: error.message || '查询失败' });
+                throw error;
+            }
+        };
+    }
     try {
         await client.connect();
         if (operation === 'test') return true;

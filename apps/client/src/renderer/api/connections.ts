@@ -52,7 +52,9 @@ export function resolveDatabaseConnection(value: string): { id: string; database
 export async function discoverDatabases(connection: ConnectionConfig): Promise<{ name: string }[]> {
     if (connection.type === 'direct') {
         if (!window.tuskbase) throw new Error('数据库直连需要在 Client 中使用');
-        return window.tuskbase.database.databases({ ...connection.direct, database: connection.direct.database || 'postgres' });
+        return window.tuskbase.database.databases({ ...connection.direct, database: connection.direct.database || 'postgres' }, {
+            connectionId: connection.id, connectionName: connection.name, database: connection.direct.database || 'postgres', source: 'system',
+        });
     }
     if (!connection.instanceId) throw new Error('请在设置中选择 Proxy 实例');
     const result = await proxyRequest<{ databases: { name: string }[] }>(connection, `/v1/instances/${encodeURIComponent(connection.instanceId)}/databases`);
