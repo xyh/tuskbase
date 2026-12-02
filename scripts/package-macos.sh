@@ -42,4 +42,4 @@ if ! git -C "$root" push; then
     echo '安装包已生成，但代码推送失败；请排查远端访问后执行 git push，无需重新打包。' >&2
     exit 1
 fi
-echo "发版完成：Tuskbase $version，代码已推送到远端仓库"
+echo "发版完成：Tuskbase ${version}，代码已推送到远端仓库"
