@@ -226,7 +226,16 @@ try {
     await page.getByRole('button', { name: 'table_0', exact: true }).waitFor();
     await page.getByRole('button', { name: 'demo_rows', exact: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: '收藏', exact: true }).click();
-    await page.getByRole('button', { name: '只看收藏' }).click();
+    const favoriteFilter = page.getByRole('button', { name: '只看收藏' });
+    const favoriteStar = favoriteFilter.locator('svg');
+    const savedStar = page.getByRole('button', { name: 'demo_rows', exact: true }).getByLabel('已收藏');
+    assert.notEqual(await favoriteStar.evaluate(element => getComputedStyle(element).color), await savedStar.evaluate(element => getComputedStyle(element).color), '筛选关闭时不使用收藏黄色');
+    assert.equal(await favoriteStar.evaluate(element => getComputedStyle(element).color), await favoriteFilter.evaluate(element => getComputedStyle(element).color), '筛选关闭时星标沿用按钮灰色');
+    assert.equal(await favoriteStar.evaluate(element => getComputedStyle(element).fill), 'none', '筛选关闭时使用空心星标');
+    await favoriteFilter.click();
+    assert.equal(await favoriteFilter.getAttribute('aria-pressed'), 'true', '收藏筛选开启时保留激活状态');
+    assert.equal(await favoriteStar.evaluate(element => getComputedStyle(element).color), await savedStar.evaluate(element => getComputedStyle(element).color), '筛选开启后星标与表收藏使用同一黄色');
+    assert.equal(await favoriteStar.evaluate(element => getComputedStyle(element).fill), await savedStar.evaluate(element => getComputedStyle(element).fill), '筛选开启时使用与收藏一致的黄色填充');
     await page.getByRole('button', { name: 'demo_rows', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'table_0', exact: true }).count(), 0, '收藏筛选隐藏未收藏的表');
     await page.reload();

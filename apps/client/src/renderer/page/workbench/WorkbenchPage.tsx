@@ -469,7 +469,9 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
                             <Input size="sm" aria-label="筛选数据表" aria-invalid={invalidSearch} title={invalidSearch ? '正则表达式无效' : '支持正则表达式'} placeholder="筛选数据表" value={search} onChange={event => setSearch(event.target.value)} className="pl-8" />
                         </div>
-                        <Button size="sm" appearance="ghost" tone={onlyFavorites ? 'accent' : 'neutral'} isIconOnly isActive={onlyFavorites} aria-label="只看收藏" title="只看收藏" onPress={() => setOnlyFavorites(!onlyFavorites)}><Star className="size-4" /></Button>
+                        <Button size="sm" appearance="ghost" isIconOnly isActive={onlyFavorites} aria-label="只看收藏" title="只看收藏" onPress={() => setOnlyFavorites(!onlyFavorites)}>
+                            <Star className={cn('size-4', onlyFavorites && 'fill-amber-400 text-amber-500')} />
+                        </Button>
                     </div>
                     {invalidSearch && <p role="alert" className="px-3 pb-2 text-xs text-red-600">正则表达式无效</p>}
                     <div ref={sidebarLayout.containerRef} className="flex min-h-0 flex-1 flex-col">
