@@ -157,8 +157,10 @@ try {
         await panel.waitFor();
     }
     async function format(name) {
-        await panel.getByRole('combobox', { name: '预览格式' }).click();
-        await page.getByRole('option', { name, exact: true }).click();
+        const formats = panel.getByRole('group', { name: '预览格式' });
+        await formats.getByRole('button', { name, exact: true }).click();
+        assert.equal(await formats.getByRole('button', { pressed: true }).count(), 1, '格式切换保持单选');
+        assert.equal(await formats.getByRole('button', { name, exact: true }).getAttribute('aria-pressed'), 'true', '当前格式高亮');
     }
 
     await source.locator('.cm-line').first().hover();
@@ -169,7 +171,11 @@ try {
     assert.ok(!(await panel.innerText()).includes('$.title'), '不展示JSON路径');
     assert.ok(!(await panel.innerText()).includes('仅用于本次查看'), '不展示格式选择旁的说明小字');
     const header = panel.locator(':scope > div').first();
-    const formatBox = await header.getByRole('combobox', { name: '预览格式' }).boundingBox();
+    const formats = header.getByRole('group', { name: '预览格式' });
+    assert.deepEqual(await formats.getByRole('button').allTextContents(), ['文本', 'Markdown', 'HTML', 'JSON'], '四种格式直接横排展示');
+    assert.equal(await header.getByRole('combobox').count(), 0, '不再使用格式下拉框');
+    assert.equal(await formats.getByRole('button', { name: '文本', exact: true }).getAttribute('aria-pressed'), 'true', '默认选中文本');
+    const formatBox = await formats.boundingBox();
     const copyBox = await header.getByRole('button', { name: '复制字符串原文' }).boundingBox();
     const collapseBox = await header.getByRole('button', { name: '收起预览' }).boundingBox();
     assert.ok(Math.abs(formatBox.y + formatBox.height / 2 - copyBox.y - copyBox.height / 2) < 1, '格式选择与复制在同一行');
@@ -250,6 +256,8 @@ try {
     await panel.getByRole('button', { name: '查看源码' }).click();
     assert.equal(await panel.locator('iframe').count(), 0, 'HTML源码模式不创建渲染iframe');
     await checkReadOnlySelection(panel.locator('.cm-content[aria-label="HTML 源码"]'), htmlSource);
+    await format('HTML');
+    assert.equal(await panel.locator('.cm-content[aria-label="HTML 源码"]').count(), 1, '再次点击当前格式不重置源码模式');
     await panel.getByRole('button', { name: '查看渲染' }).click();
     await frame.getByRole('heading', { name: 'HTML 预览示例' }).waitFor();
     assert.equal(await frame.locator('script').count(), 0, '切回HTML渲染仍保持安全隔离');

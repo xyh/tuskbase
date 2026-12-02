@@ -5,7 +5,7 @@ import { ArrowRightToLine, CodeXml, Eye } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-import { Button, Select } from '@/components/base';
+import { Button } from '@/components/base';
 import { CodeEditor } from '@/page/workbench/components/codeEditor/CodeEditor';
 import type { JsonStringTarget } from '@/page/workbench/components/codeEditor/jsonStringInspection';
 import { PreviewCopyButton } from '@/page/workbench/components/resultTable/PreviewCopyButton';
@@ -39,19 +39,18 @@ export function StringPreviewPanel({ target, onClose }: StringPreviewPanelProps)
     return (
         <div role="region" aria-label="字符串深入预览" className="flex h-full min-h-0 min-w-0 flex-col bg-white">
             <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
-                <div className="mr-auto w-32">
-                    <Select
-                        size="sm"
-                        aria-label="预览格式"
-                        value={format}
-                        options={[
-                            { value: 'text', label: '文本' },
-                            { value: 'markdown', label: 'Markdown' },
-                            { value: 'html', label: 'HTML' },
-                            { value: 'json', label: 'JSON' },
-                        ]}
-                        onValueChange={value => { setFormat(value); setShowSource(false); }}
-                    />
+                <div role="group" aria-label="预览格式" className="mr-auto flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+                    {[
+                        { value: 'text', label: '文本' },
+                        { value: 'markdown', label: 'Markdown' },
+                        { value: 'html', label: 'HTML' },
+                        { value: 'json', label: 'JSON' },
+                    ].map(option => <Button key={option.value} size="sm" appearance="ghost" isActive={format === option.value}
+                        onPress={() => {
+                            if (format === option.value) return;
+                            setFormat(option.value);
+                            setShowSource(false);
+                        }}>{option.label}</Button>)}
                 </div>
                 {
                     (format === 'markdown' || format === 'html') && (
