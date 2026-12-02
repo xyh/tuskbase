@@ -2,6 +2,7 @@
     "name": "@tuskbase/client",
     "version": "0.1.4",
     "private": true,
+    "license": "MIT",
     "type": "module",
     "engines": {
         "node": ">=22.19"
