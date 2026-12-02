@@ -25,6 +25,7 @@ try {
     assert.equal(metadata.productName, 'Tuskbase');
     const { default: forge } = await import('../forge.config.mjs');
     assert.equal(forge.packagerConfig.name, metadata.productName, '安装包应用名使用产品配置');
+    assert.equal(forge.packagerConfig.executableName, metadata.productName, 'macOS显示名随可执行文件名使用产品配置');
     for (const isPackaged of [true, false]) {
         const paths = { appData: temporary };
         const app = {

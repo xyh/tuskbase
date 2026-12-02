@@ -7,7 +7,7 @@ const { productName } = JSON.parse(fs.readFileSync(new URL('./package.json', imp
 export default {
     packagerConfig: {
         name: productName,
-        executableName: 'tuskbase',
+        executableName: productName,
         appBundleId: 'com.tuskbase.client',
         appCategoryType: 'public.app-category.productivity',
         asar: true,
