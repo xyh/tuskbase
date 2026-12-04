@@ -70,7 +70,9 @@ export function SettingsDialog({ onChange, activeConnections, onConnect, instanc
             setMessage('请填写完整的数据库连接信息'); return;
         }
         if (editing.type === 'proxy' && (!editing.url || !editing.token || !editing.instanceId)) { setMessage('请填写 Proxy 信息并选择实例'); return; }
-        update([...connections.filter(item => item.id !== editing.id), editing]);
+        update(connections.some(item => item.id === editing.id)
+            ? connections.map(item => item.id === editing.id ? editing : item)
+            : [...connections, editing]);
         setEditing(null);
         setMessage('');
     }

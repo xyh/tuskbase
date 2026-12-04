@@ -25,7 +25,9 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
             return await db.columns(direct, params.get('schema') || '', params.get('table') || '', history) as T;
         }
         const body = JSON.parse(String(options?.body));
-        const sql = body.mode === 'builder' || body.mode === 'count' ? compileBuilder(body.query, undefined, false, body.mode === 'count') : { text: body.sql, values: [] };
+        const sql = body.mode === 'builder' || body.mode === 'count'
+            ? compileBuilder(body.query, undefined, false, body.mode === 'count')
+            : { text: body.sql, values: body.mode === 'system' ? body.params || [] : [] };
         return await db.query(direct, sql.text, sql.values, body.readOnly, { ...history, source: body.mode }) as T;
     }
     if (!connection.instanceId || !database) throw new Error('请在设置中编辑 Proxy 连接并选择数据库');
@@ -41,10 +43,12 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
         return columns.map(c => ({ ...c, primary: c.primaryKey })) as T;
     }
     const body = JSON.parse(String(options?.body));
-    const compiled = body.mode === 'builder' || body.mode === 'count' ? compileBuilder(body.query, undefined, false, body.mode === 'count') : { text: body.sql, values: [] };
+    const compiled = body.mode === 'builder' || body.mode === 'count'
+        ? compileBuilder(body.query, undefined, false, body.mode === 'count')
+        : { text: body.sql, values: body.mode === 'system' ? body.params || [] : [] };
     const result = await recordSqlExecution({ ...history, source: body.mode }, compiled.text, compiled.values, () =>
         proxyRequest<{ columns: { name: string; typeOid?: number }[]; rows: unknown[][]; elapsedMs: number; truncated: boolean }>(connection, '/v2/queries/execute', {
-            ...target, sql: compiled.text, params: compiled.values.map(value => ({ type: 'text', value })), readOnly: body.readOnly,
+            ...target, sql: compiled.text, params: compiled.values.map((value: unknown) => ({ type: 'text', value })), readOnly: body.readOnly,
         }, options),
     );
     return { ...result, columns: result.columns.map(c => c.name), columnTypeOids: result.columns.map(c => c.typeOid) } as T;

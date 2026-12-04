@@ -1,28 +1,31 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
-import { ArrowUpRight, CaretDown, CaretLeft, CaretRight, CircleNotch, Code, FloppyDisk,Funnel, ListNumbers, Play, Plug, Plus, SortAscending, Timer, Table as TableIcon, X } from '@phosphor-icons/react';
+import { ArrowUpRight, CaretDown, CaretLeft, CaretRight, CircleNotch, Code, FloppyDisk,Funnel, ListNumbers, Play, Plug, Plus, SortAscending, Table as TableIcon, Timer, X } from '@phosphor-icons/react';
 import { Database, FileCode2, Folder, Search, Server, Star, Table2, Trash2 } from 'lucide-react';
 
+import { databaseConnectionId, loadConnections, proxyRequest, resolveDatabaseConnection, saveConnections } from '@/api/connections';
 import { api } from '@/api/request';
-import { databaseConnectionId, loadConnections, proxyRequest, resolveDatabaseConnection } from '@/api/connections';
-import type { ConnectionConfig } from '@/types/connection';
-import { CodeEditor } from '@/page/workbench/components/codeEditor/CodeEditor';
-import { InstanceManagerDialog } from '@/page/workbench/components/instanceManager/InstanceManagerDialog';
-import { SettingsDialog } from '@/page/settings/SettingsDialog';
+import type { StatisticsTarget } from '@/api/statistics';
 import { Button, ContextMenu, Field, Input, ScrollArea, Select, Switch } from '@/components/base';
 import logo from '@/entry/assets/logo.png';
+import { SettingsDialog } from '@/page/settings/SettingsDialog';
+import { CodeEditor } from '@/page/workbench/components/codeEditor/CodeEditor';
+import { InstanceManagerDialog } from '@/page/workbench/components/instanceManager/InstanceManagerDialog';
+import { StatisticsDialog } from '@/page/workbench/components/statistics/StatisticsDialog';
 import type { Builder } from '@/types/builder';
 import type { Column } from '@/types/column';
+import type { ConnectionConfig } from '@/types/connection';
 import type { QueryResult } from '@/types/queryResult';
 import type { Table } from '@/types/table';
 import { cn } from '@/utils/cn';
 
-import { ResultTable } from './components/resultTable/ResultTable';
 import { ColumnPicker } from './components/columnPicker/ColumnPicker';
 import { PanelSeparator } from './components/panelSeparator/PanelSeparator';
+import { ResultTable } from './components/resultTable/ResultTable';
 import { usePanelLayout } from './service/panelLayout';
-import { useSidebarLayout } from './service/sidebarLayout';
 import { compileBuilder, parseBuilder } from './service/query';
+import { useSidebarLayout } from './service/sidebarLayout';
+import { compareNames, moveInstance } from './service/treeOrder';
 const favoritesKey = 'tuskbase.favorite-tables.v1';
 function loadFavorites(): Set<string> {
     try {
@@ -138,9 +141,18 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
         }
         return () => { current = false; };
     }, [connections]);
+    const [statisticsTarget, setStatisticsTarget] = useState<StatisticsTarget | null>(null);
+    const draggedInstance = useRef<string | null>(null);
+    const [dropPosition, setDropPosition] = useState<{ id: string; after: boolean } | null>(null);
+    function reorderInstance(source: string, target: string, after: boolean) {
+        const next = moveInstance(connections, source, target, after);
+        if (next === connections) return;
+        try { saveConnections(next); setConnections(next); }
+        catch { setNotice('实例顺序未能保存到本地'); }
+    }
     const [managedConnection, setManagedConnection] = useState<ConnectionConfig | null>(null);
     useEffect(() => {
-        const leave = () => setManagedConnection(null);
+        const leave = () => { setManagedConnection(null); setStatisticsTarget(null); };
         window.addEventListener('tuskbase:leave-workbench', leave);
         return () => window.removeEventListener('tuskbase:leave-workbench', leave);
     }, []);
@@ -505,11 +517,42 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                         <nav aria-label="数据表">
                             {activeConnections.length === 0 && <p className="p-3 text-xs text-muted">在设置中选择连接</p>}
                             {connections.filter(config => activeConnections.some(id => resolveDatabaseConnection(id)?.id === config.id)).map(config => {
-                                const ids = activeConnections.filter(id => resolveDatabaseConnection(id)?.id === config.id);
+                                const ids = activeConnections.filter(id => resolveDatabaseConnection(id)?.id === config.id)
+                                    .sort((a, b) => compareNames(resolveDatabaseConnection(a)?.database || '', resolveDatabaseConnection(b)?.database || ''));
                                 const collapsed = collapsedConnections.has(config.id);
-                                return <section key={config.id} className="mb-1 text-base text-gray-600">
-                                    <ContextMenu renderTrigger items={[{ label: '管理实例', onSelect: () => setManagedConnection(config) }]}>
-                                        <button type="button" aria-expanded={!collapsed} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left outline-none hover:bg-gray-200/60 focus-visible:bg-gray-200/60" onClick={() => setCollapsedConnections(previous => { const next = new Set(previous); if (next.has(config.id)) next.delete(config.id); else next.add(config.id); return next; })}>
+                                const visibleInstances = connections.filter(item => activeConnections.some(id => resolveDatabaseConnection(id)?.id === item.id));
+                                const instanceIndex = visibleInstances.findIndex(item => item.id === config.id);
+                                return <section key={config.id} data-instance-id={config.id} className={cn('relative mb-1 text-base text-gray-600',
+                                    dropPosition?.id === config.id && (dropPosition.after ? 'after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-accent'
+                                        : 'before:absolute before:inset-x-0 before:top-0 before:border-t-2 before:border-accent'))}>
+                                    <ContextMenu renderTrigger items={[{ label: '管理实例', onSelect: () => setManagedConnection(config) },
+                                        { label: '上移实例', separatorBefore: true, disabled: instanceIndex === 0,
+                                            onSelect: () => reorderInstance(config.id, visibleInstances[instanceIndex - 1].id, false) },
+                                        { label: '下移实例', disabled: instanceIndex === visibleInstances.length - 1,
+                                            onSelect: () => reorderInstance(config.id, visibleInstances[instanceIndex + 1].id, true) },
+                                    ]}>
+                                        <button type="button" draggable title="拖动调整实例顺序，也可右键上移或下移"
+                                            onDragStart={event => {
+                                                draggedInstance.current = config.id;
+                                                event.dataTransfer.setData('application/x-tuskbase-instance', config.id);
+                                                event.dataTransfer.effectAllowed = 'move';
+                                            }}
+                                            onDragOver={event => {
+                                                if (!draggedInstance.current || draggedInstance.current === config.id) return;
+                                                event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+                                                const rect = event.currentTarget.getBoundingClientRect();
+                                                setDropPosition({ id: config.id, after: event.clientY > rect.top + rect.height / 2 });
+                                            }}
+                                            onDragLeave={() => setDropPosition(null)}
+                                            onDrop={event => {
+                                                event.preventDefault();
+                                                const source = draggedInstance.current;
+                                                const rect = event.currentTarget.getBoundingClientRect();
+                                                if (source) reorderInstance(source, config.id, event.clientY > rect.top + rect.height / 2);
+                                                draggedInstance.current = null; setDropPosition(null);
+                                            }}
+                                            onDragEnd={() => { draggedInstance.current = null; setDropPosition(null); }}
+                                            aria-expanded={!collapsed} className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left outline-none hover:bg-gray-200/60 focus-visible:bg-gray-200/60" onClick={() => setCollapsedConnections(previous => { const next = new Set(previous); if (next.has(config.id)) next.delete(config.id); else next.add(config.id); return next; })}>
                                             {collapsed ? <CaretRight className="size-3.5 shrink-0" /> : <CaretDown className="size-3.5 shrink-0" />}<Server className="size-4 shrink-0" />
                                             <span className="min-w-0 truncate">{config.name}</span>
                                             {config.type === 'proxy' && instanceNames[config.id] && <>
@@ -520,20 +563,48 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                                     </ContextMenu>
                                     {!collapsed && <div className="ml-4 border-l border-dashed border-gray-300 pl-3">{ids.map(id => {
                                         const database = resolveDatabaseConnection(id)?.database || '';
-                                        const allTables = treeTables[id] || [];
+                                        const allTables = [...(treeTables[id] || [])].sort((a, b) => compareNames(a.schema, b.schema) || compareNames(a.name, b.name));
                                         const tables = allTables.filter(t => !invalidSearch && (!searchPattern || searchPattern.test(t.name)) && (!onlyFavorites || favorites.has(tableKey(id, t))));
                                         const dbCollapsed = collapsedDatabases.has(id);
                                         return <section key={id}>
+                                            <ContextMenu items={[{ label: '查看统计信息', onSelect: () => setStatisticsTarget({ connection: id, database }) }]}>
                                             <div className="group relative flex items-center rounded-md hover:bg-gray-200/60 before:absolute before:-left-3 before:top-1/2 before:w-3 before:border-t before:border-dashed before:border-gray-300">
                                                 <button type="button" aria-expanded={!dbCollapsed} onClick={() => setCollapsedDatabases(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; })} className="flex min-w-0 flex-1 items-center gap-1 px-2 py-1.5 text-left">{dbCollapsed ? <CaretRight className="size-3.5 shrink-0" /> : <CaretDown className="size-3.5 shrink-0" />}<Database className="size-4 shrink-0" /><span className="truncate">{database}</span></button>
                                                 <button type="button" aria-label={`断开 ${config.name} / ${database}`} title="断开数据库" onClick={() => disconnectConnection(id)} className="mr-2 rounded p-1 opacity-0 hover:bg-gray-200 group-hover:opacity-100 focus:opacity-100"><Plug className="size-4" /></button>
                                             </div>
+                                            </ContextMenu>
                                             {!dbCollapsed && <div className="ml-4 border-l border-dashed border-gray-300 pl-3">
                                                 {treeLoading.has(id) ? <p className="p-2 text-muted">正在连接…</p> : treeErrors[id] ? <div className="p-2 text-red-600"><span>{treeErrors[id]}</span><button className="ml-2 underline" onClick={() => setProxyVersion(value => value + 1)}>重试</button></div> : <>
                                                     {[...new Set(tables.map(t => t.schema))].map(schema => {
                                                         const key = JSON.stringify([id, schema]);
                                                         return <section key={key}><button type="button" aria-expanded={!collapsedSchemas.has(key)} onClick={() => setCollapsedSchemas(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; })} className="relative flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left hover:bg-gray-200/60 before:absolute before:-left-3 before:top-1/2 before:w-3 before:border-t before:border-dashed before:border-gray-300">{collapsedSchemas.has(key) ? <CaretRight className="size-3.5 shrink-0" /> : <CaretDown className="size-3.5 shrink-0" />}<Folder className="size-4 shrink-0" /><span className="truncate">{schema}</span></button>
-                                                            {!collapsedSchemas.has(key) && <div className="ml-4 border-l border-dashed border-gray-300 pl-3">{tables.filter(t => t.schema === schema).map(t => <ContextMenu key={t.name} renderTrigger items={[{ label: favorites.has(tableKey(id, t)) ? '取消收藏' : '收藏', onSelect: () => toggleFavorite(tableKey(id, t)) }]}><button onClick={() => openTable(t, id)} aria-label={t.name} title={`${t.schema}.${t.name} · ${t.kind}`} className={cn('relative flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left before:absolute before:-left-3 before:top-1/2 before:w-3 before:border-t before:border-dashed before:border-gray-300', connection === id && builder.table === t.name && builder.schema === schema ? 'bg-blue-50 text-accent' : 'hover:bg-gray-200/60')}><Table2 className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{t.name}</span>{favorites.has(tableKey(id, t)) && <Star aria-label="已收藏" className="size-4 shrink-0 fill-amber-400 text-amber-500" />}<span className="shrink-0 rounded-full bg-gray-200/70 px-1.5 text-2xs tabular-nums text-muted" title={t.estimatedRows == null ? '暂无行数统计' : '估算行数'}>{(t.estimatedRows ?? 0).toLocaleString()}</span></button></ContextMenu>)}</div>}
+                                                            {!collapsedSchemas.has(key) && <div className="ml-4 border-l border-dashed border-gray-300 pl-3">
+                                                                {tables.filter(t => t.schema === schema).map(t => <ContextMenu key={t.name} renderTrigger items={[
+                                                                    { label: favorites.has(tableKey(id, t)) ? '取消收藏' : '收藏',
+                                                                        onSelect: () => toggleFavorite(tableKey(id, t)) },
+                                                                    { label: '查看统计信息', onSelect: () => setStatisticsTarget({
+                                                                        connection: id, database, table: { schema: t.schema, name: t.name },
+                                                                    }) },
+                                                                ]}>
+                                                                    <button onClick={() => openTable(t, id)} aria-label={t.name}
+                                                                        title={`${t.schema}.${t.name} · ${t.kind}`} className={cn(
+                                                                            'relative flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left',
+                                                                            'before:absolute before:-left-3 before:top-1/2 before:w-3',
+                                                                            'before:border-t before:border-dashed before:border-gray-300',
+                                                                            connection === id && builder.table === t.name && builder.schema === schema
+                                                                                ? 'bg-blue-50 text-accent' : 'hover:bg-gray-200/60',
+                                                                        )}>
+                                                                        <Table2 className="size-4 shrink-0" />
+                                                                        <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                                                                        {favorites.has(tableKey(id, t)) && <Star aria-label="已收藏"
+                                                                            className="size-4 shrink-0 fill-amber-400 text-amber-500" />}
+                                                                        <span className="shrink-0 rounded-full bg-gray-200/70 px-1.5 text-2xs tabular-nums text-muted"
+                                                                            title={t.estimatedRows == null ? '暂无行数统计' : '估算行数'}>
+                                                                            {(t.estimatedRows ?? 0).toLocaleString()}
+                                                                        </span>
+                                                                    </button>
+                                                                </ContextMenu>)}
+                                                            </div>}
                                                         </section>;
                                                     })}
                                                     {!tables.length && <p className="p-2 text-muted">{filtering ? '没有匹配的数据表' : '没有可浏览的数据表'}</p>}
@@ -869,6 +940,7 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                     </aside>
                 </main>
             </div>
+            {statisticsTarget && <StatisticsDialog key={JSON.stringify(statisticsTarget)} target={statisticsTarget} onClose={() => setStatisticsTarget(null)} />}
         </div>
     );
 }
