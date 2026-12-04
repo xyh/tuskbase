@@ -10,6 +10,8 @@ import { createServer } from 'vite';
 const proxyProject = process.env.TUSKPROXY_PROJECT || fileURLToPath(new URL('../../../../tuskproxy/', import.meta.url));
 await access(`${proxyProject}/package.json`);
 const suffix = randomUUID().slice(0, 8);
+const staffUuid = '0123456789abcdef0123456789abcdef';
+const credential = `${staffUuid}:proxy-integration-test-only`;
 let container;
 let child;
 let browser;
@@ -30,18 +32,32 @@ try {
     execFileSync('npm', ['run', 'build'], { cwd: proxyProject, stdio: 'inherit' });
     execFileSync('npm', ['test'], {
         cwd: proxyProject, stdio: 'inherit', timeout: 90000,
-        env: { ...process.env, DATABASE_CONNECTIONS: '', TUSKPROXY_TEST_DATABASE_URL: databaseUrl },
+        env: { ...process.env, TUSKPROXY_POSTGRES_URL: '', TUSKPROXY_POSTGRES_CONNECTIONS: '', TUSKPROXY_TEST_DATABASE_URL: databaseUrl },
     });
     const boot = `
+        import { createServer } from 'node:http';
+        import { once } from 'node:events';
         import { app } from './dist/cmd/api/app.js';
-        import { closePools } from './dist/infrastructure/postgres.js';
+        import { closePools } from './dist/infra/postgres.js';
+        const staff=createServer(async(req,res)=>{
+            let input=''; for await(const chunk of req) input+=chunk;
+            const body=JSON.parse(input||'{}');
+            const valid=req.method==='POST' && req.url==='/api/int/staff_access_token/verify'
+                && body.staffUuid==='${staffUuid}' && body.token==='proxy-integration-test-only';
+            res.setHeader('Content-Type','application/json');
+            res.end(JSON.stringify(valid
+                ? {ok:true,data:{staff:{uuid:body.staffUuid,status:'enabled'}}}
+                : {ok:false,error:{key:'invalid_request',message:'Invalid token'}}));
+        });
+        staff.listen(0,'127.0.0.1'); await once(staff,'listening');
+        process.env.TUSKPROXY_STAFF_BASE_URL='http://127.0.0.1:'+staff.address().port;
         const server=app.listen(0,'127.0.0.1',()=>process.send({port:server.address().port}));
-        process.on('SIGTERM',()=>server.close(()=>{void closePools().then(()=>process.exit(0));}));
+        process.on('SIGTERM',()=>server.close(()=>staff.close(()=>{void closePools().then(()=>process.exit(0));})));
     `;
     child = spawn(process.execPath, ['--input-type=module', '-e', boot], {
         cwd: proxyProject, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-        env: { ...process.env, NODE_OPTIONS: '', NODE_ENV: 'test', DATABASE_URL: '', PROXY_TOKEN: 'proxy-integration-test-only',
-            DATABASE_CONNECTIONS: JSON.stringify([{ id: 'managed', name: '集成测试实例', url: databaseUrl }]) },
+        env: { ...process.env, NODE_OPTIONS: '', NODE_ENV: 'test', TUSKPROXY_POSTGRES_URL: '',
+            TUSKPROXY_POSTGRES_CONNECTIONS: JSON.stringify([{ id: 'managed', name: '集成测试实例', url: databaseUrl }]) },
     });
     const proxyPort = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('临时Proxy启动超时')), 10000);
@@ -65,12 +81,12 @@ try {
         if (path === '/v2/databases/create') creates.push(request.postDataJSON());
         if (path === '/v2/databases/delete') deletes.push(request.postDataJSON());
     });
-    await page.addInitScript(({ proxyPort }) => {
+    await page.addInitScript(({ proxyPort, credential }) => {
         const connection = { id: 'proxy-e2e', name: '集成测试代理', type: 'proxy', url: `http://127.0.0.1:${proxyPort}`,
-            token: 'proxy-integration-test-only', instanceId: 'managed', database: 'postgres' };
+            token: credential, instanceId: 'managed', database: 'postgres' };
         localStorage.setItem('tuskbase.connections.v1', JSON.stringify([connection]));
         localStorage.setItem('tuskbase.active-connections.v1', JSON.stringify([encodeURIComponent(JSON.stringify([connection.id, 'postgres']))]));
-    }, { proxyPort });
+    }, { proxyPort, credential });
     await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/`);
     const node = page.getByRole('button', { name: /^集成测试代理/ });
     await node.getByText('集成测试实例', { exact: true }).waitFor();
@@ -152,7 +168,7 @@ try {
     assert.ok(proxyRequests.every(request => request.method === 'POST'));
     assert.ok(proxyRequests.filter(request => request.path !== '/v2/queries/execute').every(request => !('readOnly' in request.body) && !('confirmation' in request.body)));
     assert.deepEqual(errors, []);
-    console.log('真实全链路通过：Client → tuskproxy 2.0 → 临时PostgreSQL；独立实例名、共享写保护、建删库、两步确认、外部会话保护、刷新、连接及Tab清理、实际SQL记录');
+    console.log('真实全链路通过：Client → tuskproxy 2.0（模拟Staff认证）→ 临时PostgreSQL；独立实例名、共享写保护、建删库、两步确认、外部会话保护、刷新、连接及Tab清理、实际SQL记录');
 } finally {
     await browser?.close();
     await vite?.close();

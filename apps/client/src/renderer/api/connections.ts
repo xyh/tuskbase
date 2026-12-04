@@ -46,13 +46,14 @@ export async function proxyRequest<T>(
     const response = await fetch(`${connection.url.replace(/\/$/, '')}${path}`, {
         ...options, method: 'POST', body: JSON.stringify(body), headers: { 'Authorization': `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
     });
-    const data = await response.json();
-    if (!response.ok) {
+    const result = await response.json();
+    if (!response.ok || result?.ok !== true) {
+        const error = result?.error;
         const message = response.status === 404 && path === '/v2/info'
-            ? '当前 Proxy 尚未支持协议 2.0，请同步升级 Proxy' : data.error?.message || '请求失败';
-        throw new ProxyRequestError(message, data.error?.code || 'UNKNOWN', response.status, data.execution);
+            ? '当前 Proxy 尚未支持协议 2.0，请同步升级 Proxy' : error?.payload?.trim() || error?.message || 'Proxy 请求失败';
+        throw new ProxyRequestError(message, error?.key || 'UNKNOWN', response.status);
     }
-    return data as T;
+    return result.data as T;
 }
 
 // 激活连接标识同时包含实例配置和实际数据库

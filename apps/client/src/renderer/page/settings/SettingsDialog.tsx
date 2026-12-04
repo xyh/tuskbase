@@ -129,7 +129,7 @@ export function SettingsDialog({ onChange, activeConnections, onConnect, instanc
                                         <Field label="SSL"><Select aria-label="SSL" value={editing.direct.ssl} options={[{ value: 'disable', label: '关闭' }, { value: 'require', label: '启用并验证证书' }]} onValueChange={ssl => setEditing({ ...editing, direct: { ...editing.direct, ssl: ssl as DirectConfig['ssl'] } })} /></Field>
                                     </> : <>
                                         <Field label="Proxy 地址"><Input aria-label="Proxy 地址" value={editing.url} onValueChange={url => { invalidateInstances(); setEditing({ ...editing, url, instanceId: '', database: '' }); }} placeholder="https://proxy.example.com" /></Field>
-                                        <Field label="Token"><Input aria-label="Token" type="password" value={editing.token} onValueChange={token => { invalidateInstances(); setEditing({ ...editing, token, instanceId: '', database: '' }); }} /></Field>
+                                        <Field label="Token"><Input aria-label="Token" type="password" placeholder="username:access_token" value={editing.token} onValueChange={token => { invalidateInstances(); setEditing({ ...editing, token, instanceId: '', database: '' }); }} /></Field>
                                         <Field label="实例"><Select aria-label="Proxy 实例" value={editing.instanceId} placeholder="测试连接后选择" disabled={testing || instances.length === 0} options={instances.map(x => ({ value: x.id, label: x.name }))} onValueChange={instanceId => setEditing({ ...editing, instanceId })} /></Field>
                                     </>}
                                     <p className="text-sm text-muted">连接凭据以明文保存在本机。</p>
