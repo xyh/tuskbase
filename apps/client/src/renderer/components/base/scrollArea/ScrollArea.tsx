@@ -1,5 +1,5 @@
 import { ScrollArea as BaseScrollArea } from '@base-ui/react/scroll-area';
-import type { ComponentPropsWithoutRef, KeyboardEventHandler, ReactNode, Ref, TouchEventHandler, UIEventHandler, WheelEventHandler } from 'react';
+import type { ComponentPropsWithoutRef, KeyboardEventHandler, ReactElement, ReactNode, Ref, TouchEventHandler, UIEventHandler, WheelEventHandler } from 'react';
 
 import { cn } from '@/utils/cn';
 
@@ -8,6 +8,7 @@ interface ScrollAreaProps extends ComponentPropsWithoutRef<typeof BaseScrollArea
     viewportClassName?: string;
     contentClassName?: string;
     viewportRef?: Ref<HTMLDivElement>;
+    viewportRender?: ReactElement;
     horizontal?: boolean;
     showScrollbarOnHover?: boolean;
     onViewportScroll?: UIEventHandler<HTMLDivElement>;
@@ -19,7 +20,10 @@ interface ScrollAreaProps extends ComponentPropsWithoutRef<typeof BaseScrollArea
 
 // ScrollArea 应用内滚动区域
 export function ScrollArea(props: ScrollAreaProps) {
-    const { children, className, viewportClassName, contentClassName, viewportRef, horizontal, showScrollbarOnHover = true, onViewportScroll, onViewportWheel, onViewportTouchStart, onViewportTouchMove, onViewportKeyDown, ...rest } = props;
+    const {
+        children, className, viewportClassName, contentClassName, viewportRef, viewportRender, horizontal, showScrollbarOnHover = true,
+        onViewportScroll, onViewportWheel, onViewportTouchStart, onViewportTouchMove, onViewportKeyDown, ...rest
+    } = props;
     const classNameValue = typeof className === 'string' ? className : '';
 
     // 返回
@@ -27,6 +31,7 @@ export function ScrollArea(props: ScrollAreaProps) {
         <BaseScrollArea.Root {...rest} className={cn('relative min-h-0 overflow-hidden', classNameValue)}>
             <BaseScrollArea.Viewport
                 ref={viewportRef}
+                render={viewportRender}
                 className={cn('h-full min-h-0 overscroll-contain outline-none', viewportClassName)}
                 onScroll={onViewportScroll}
                 onWheel={onViewportWheel}

@@ -1,6 +1,6 @@
 {
     "name": "@tuskbase/client",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "private": true,
     "license": "MIT",
     "type": "module",
@@ -27,7 +27,10 @@
         "make:mac:arm64": "electron-forge make --platform darwin --arch arm64",
         "make:mac:x64": "electron-forge make --platform darwin --arch x64",
         "test:tree-statistics": "node scripts/treeStatisticsCheck.mjs",
-        "test:tree-statistics:db": "TUSKBASE_STATISTICS_DB_TEST=1 node scripts/treeStatisticsCheck.mjs"
+        "test:tree-statistics:db": "TUSKBASE_STATISTICS_DB_TEST=1 node scripts/treeStatisticsCheck.mjs",
+        "test:query-builder": "node scripts/queryBuilderCheck.mjs",
+        "test:query-builder:db": "TUSKBASE_BUILDER_DB_TEST=1 node scripts/queryBuilderCheck.mjs",
+        "test:query-input": "node scripts/queryInputCheck.mjs"
     },
     "dependencies": {
         "@base-ui/react": "^1.9.0",

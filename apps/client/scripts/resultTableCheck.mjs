@@ -165,7 +165,7 @@ try {
     const option = page.getByRole('option');
     await option.waitFor();
     assert.deepEqual(await option.evaluate(itemMetrics), menuItemMetrics, '右键菜单与Select菜单项规格一致');
-    assert.deepEqual(await page.getByRole('listbox').locator('..').evaluate(popupMetrics), menuMetrics, '右键菜单与Select浮层规格一致');
+    assert.deepEqual(await page.locator('[data-select-popup][data-open]').evaluate(popupMetrics), menuMetrics, '右键菜单与Select浮层规格一致');
     await page.keyboard.press('Escape');
 
     await cells.nth(2).click({ button: 'right' });

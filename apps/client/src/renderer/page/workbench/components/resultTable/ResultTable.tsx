@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import { ContextMenu, ScrollArea } from '@/components/base';
 import { ResultCell } from '@/page/workbench/components/resultTable/ResultCell';
@@ -25,7 +25,7 @@ function ColumnHeading({ name, typeOid }: { name: string; typeOid?: number }) {
 }
 
 // ResultTable 将固定表头与纵向滚动内容分离，并同步列宽和横向位置
-export function ResultTable({ result, offset }: ResultTableProps) {
+export const ResultTable = memo(function ResultTable({ result, offset }: ResultTableProps) {
     const tableRef = useRef<HTMLTableElement>(null);
     const headerRef = useRef<HTMLDivElement>(null);
     const [jsonRow, setJsonRow] = useState<{ columns: string[]; values: unknown[]; typeOids?: (number | undefined)[] } | null>(null);
@@ -119,7 +119,7 @@ export function ResultTable({ result, offset }: ResultTableProps) {
             <RowJsonDialog row={jsonRow} cell={jsonCell} onClose={() => { setJsonRow(null); setJsonCell(null); }} />
         </>
     );
-}
+});
 
 // 预览只用于定位目标；复制始终使用未经截断的原值
 function cellPreview(value: unknown, text: string, isJson: boolean) {

@@ -36,7 +36,7 @@ try {
         assert.equal(style.shadow, 'none', '键盘聚焦不得出现外层光环');
     }
     const popup = page.getByRole('listbox');
-    const popupFrame = popup.locator('..');
+    const popupFrame = page.locator('[data-select-popup][data-open]');
     async function settlePopup() {
         await popup.waitFor();
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

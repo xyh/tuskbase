@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
-import { ArrowUpRight, CaretDown, CaretLeft, CaretRight, CircleNotch, Code, FloppyDisk,Funnel, ListNumbers, Play, Plug, Plus, SortAscending, Table as TableIcon, Timer, X } from '@phosphor-icons/react';
-import { Database, FileCode2, Folder, Search, Server, Star, Table2, Trash2 } from 'lucide-react';
+import { Dialog } from '@base-ui/react/dialog';
+
+import { CaretDown, CaretLeft, CaretRight, CircleNotch, ListNumbers, Play, Plug, SortAscending, Table as TableIcon, Timer, X } from '@phosphor-icons/react';
+import { Database, Folder, Pencil, Play as PlayIcon, Search, Server, Star, Table2 } from 'lucide-react';
 
 import { databaseConnectionId, loadConnections, proxyRequest, resolveDatabaseConnection, saveConnections } from '@/api/connections';
 import { api } from '@/api/request';
@@ -13,6 +15,7 @@ import { CodeEditor } from '@/page/workbench/components/codeEditor/CodeEditor';
 import { InstanceManagerDialog } from '@/page/workbench/components/instanceManager/InstanceManagerDialog';
 import { StatisticsDialog } from '@/page/workbench/components/statistics/StatisticsDialog';
 import type { Builder } from '@/types/builder';
+import { emptyGroup } from '@/types/builder';
 import type { Column } from '@/types/column';
 import type { ConnectionConfig } from '@/types/connection';
 import type { QueryResult } from '@/types/queryResult';
@@ -20,11 +23,12 @@ import type { Table } from '@/types/table';
 import { cn } from '@/utils/cn';
 
 import { ColumnPicker } from './components/columnPicker/ColumnPicker';
+import type { FilterBuilderHandle } from './components/filterBuilder/FilterBuilder';
+import { FilterBuilder } from './components/filterBuilder/FilterBuilder';
 import { PanelSeparator } from './components/panelSeparator/PanelSeparator';
 import { ResultTable } from './components/resultTable/ResultTable';
 import { usePanelLayout } from './service/panelLayout';
 import { compileBuilder, parseBuilder } from './service/query';
-import { useSidebarLayout } from './service/sidebarLayout';
 import { compareNames, moveInstance } from './service/treeOrder';
 const favoritesKey = 'tuskbase.favorite-tables.v1';
 function loadFavorites(): Set<string> {
@@ -60,55 +64,16 @@ function loadTabs(): { tabs: WorkspaceTab[]; active: string | null } {
         return { tabs, active: tabs.some((t) => t.id === data.active) ? data.active : tabs[0]?.id || null };
     } catch { return { tabs: [], active: null }; }
 }
-type Saved = {
-    id: string;
-    name: string;
-    connection: string;
-    mode: 'builder' | 'raw';
-    builder: Builder;
-    sql: string;
-};
 const initial: Builder = {
     schema: 'public',
     table: '',
     columns: [],
-    logic: 'AND',
-    filters: [],
+    where: emptyGroup(),
     orderBy: '',
     direction: 'ASC',
     limit: 50,
     offset: 0,
 };
-const labels = {
-    eq: '等于',
-    ne: '不等于',
-    gt: '大于',
-    gte: '大于等于',
-    lt: '小于',
-    lte: '小于等于',
-    contains: '包含',
-    isNull: '为空',
-    notNull: '不为空',
-};
-function loadSaved(): Saved[] {
-    try {
-        const data = JSON.parse(localStorage.getItem('tuskbase.queries.v1') || '[]');
-        return Array.isArray(data)
-            ? data.filter(
-                (x) =>
-                    x &&
-                      typeof x.id === 'string' &&
-                      typeof x.name === 'string' &&
-                      typeof x.connection === 'string' &&
-                      ['builder', 'raw'].includes(x.mode) &&
-                      typeof x.sql === 'string' &&
-                      isSavedBuilder(x.builder),
-            )
-            : [];
-    } catch {
-        return [];
-    }
-}
 function isSavedBuilder(value: unknown) {
     try {
         parseBuilder(value);
@@ -121,11 +86,15 @@ function format(v: unknown) {
     return v === null ? 'NULL' : typeof v === 'object' ? JSON.stringify(v) : String(v);
 }
 export function WorkbenchPage({ active = true }: { active?: boolean }) {
+    const filterBuilder = useRef<FilterBuilderHandle>(null);
     const [proxyVersion, setProxyVersion] = useState(0);
     const [initialTabs] = useState(loadTabs);
     const [tabs, setTabs] = useState<WorkspaceTab[]>(initialTabs.tabs);
     const [activeTab, setActiveTab] = useState<string | null>(initialTabs.active);
     const [rightPage, setRightPage] = useState<'query' | 'structure'>('query');
+    const [convertTab, setConvertTab] = useState<string | null>(null);
+    const [sqlHeight, setSqlHeight] = useState(128);
+    const sqlResize = useRef<{ startY: number; height: number } | null>(null);
     const [connections, setConnections] = useState<ConnectionConfig[]>([]),
         [connection, setConnection] = useState('');
     const [instanceNames, setInstanceNames] = useState<Record<string, string>>({});
@@ -191,22 +160,17 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
         [error, setError] = useState(''),
         [notice, setNotice] = useState('');
     const busy = loadStatus === 'loading';
-    const isLoaded = loadStatus === 'loaded';
     const [countTarget, setCountTarget] = useState<{ query: Builder; connection: string } | null>(null);
     const [totalCount, setTotalCount] = useState<string | null>(null);
     const [countBusy, setCountBusy] = useState(false);
     const [countError, setCountError] = useState('');
     const countVersion = useRef(0);
     const snapshots = useRef(new Map<string, TabSnapshot>());
-    const [saved, setSaved] = useState<Saved[]>(loadSaved),
-        [name, setName] = useState('');
     const didRestoreConnection = useRef(false);
     const controller = useRef<AbortController | null>(null),
         requestVersion = useRef(0),
         columnsVersion = useRef(0);
     const layout = usePanelLayout(setNotice);
-    const sidebarLayout = useSidebarLayout(setNotice);
-    const [savedCollapsed, setSavedCollapsed] = useState(false);
     useEffect(() => {
         if (!activeTab || !connection) return;
         setTabs((prev) => prev.map((t) => t.id === activeTab ? { ...t, builder, mode, sql } : t));
@@ -214,7 +178,11 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
     useEffect(() => {
         try { localStorage.setItem(tabsKey, JSON.stringify({ tabs, active: activeTab })); } catch { /* 浏览器存储不可用时保留当前会话 */ }
     }, [tabs, activeTab]);
-    const compiled = builder.table ? compileBuilder(builder) : null;
+    const compiled = (() => {
+        if (!builder.table) return null;
+        try { return compileBuilder(builder, undefined, true); }
+        catch { return null; }
+    })();
     useEffect(() => {
         const configs = loadConnections();
         setConnections(configs);
@@ -296,16 +264,19 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
             if (version === countVersion.current) setCountBusy(false);
         }
     }
-    async function run(query = builder, runMode = mode, raw = sql, connectionId = connection, readOnly = writeProtected) {
+    function currentBuilder(): Builder {
+        return { ...builder, where: filterBuilder.current?.getValue() ?? builder.where };
+    }
+    async function run(query = currentBuilder(), runMode = mode, raw = sql, connectionId = connection, readOnly = writeProtected) {
         if (!connectionId || (runMode === 'builder' && !query.table)) return;
         controller.current?.abort();
         const abort = new AbortController();
         controller.current = abort;
         const version = ++requestVersion.current;
+        if (runMode === 'builder') setSql(compileBuilder(query, undefined, true).text);
         setLoadStatus('loading');
         setError('');
         setNotice('');
-        setResult(null);
         clearCount();
         try {
             const data = await api<QueryResult>(`/api/${connectionId}/query`, {
@@ -376,7 +347,6 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
         setBuilder(tab.builder);
         setMode(tab.mode);
         setSql(tab.sql);
-        setName('');
     }
     function selectTab(tab: WorkspaceTab) {
         const previousStatus = tab.id === activeTab ? loadStatus : snapshots.current.get(tab.id)?.loadStatus;
@@ -385,10 +355,10 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
         if (previousStatus === 'error') setLoadStatus('idle');
     }
     function openTable(table: Table, connectionId = connection) {
-        const id = JSON.stringify([connectionId, table.schema, table.name]);
-        const existing = tabs.find((t) => t.id === id);
-        const tab: WorkspaceTab = existing || { id, connection: connectionId, builder: { ...initial, schema: table.schema, table: table.name }, mode: 'builder', sql: 'SELECT current_database(), version();' };
-        if (!existing) setTabs((prev) => [...prev, tab]);
+        const id = crypto.randomUUID();
+        const query = { ...initial, where: emptyGroup(), schema: table.schema, table: table.name };
+        const tab: WorkspaceTab = { id, connection: connectionId, builder: query, mode: 'builder', sql: compileBuilder(query, undefined, true).text };
+        setTabs((prev) => [...prev, tab]);
         selectTab(tab);
     }
     function closeTabs(remaining: WorkspaceTab[]) {
@@ -425,69 +395,40 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
     function change(patch: Partial<Builder>) {
         setBuilder((q) => ({ ...q, ...patch, offset: patch.offset ?? 0 }));
     }
-    function save() {
-        if (!name.trim()) {
-            setNotice('请先填写查询名称');
-            return;
-        }
-        const item: Saved = {
-            id: crypto.randomUUID(),
-            name: name.trim(),
-            connection,
-            mode,
-            builder,
-            sql,
-        };
-        const next = [item, ...saved].slice(0, 100);
-        try {
-            localStorage.setItem('tuskbase.queries.v1', JSON.stringify(next));
-            setSaved(next);
-            setNotice('查询已保存在当前浏览器');
-        } catch {
-            setError('浏览器存储不可用，查询未保存');
-        }
-    }
-    function openSaved(s: Saved) {
-        const savedConnection = resolveDatabaseConnection(s.connection);
-        const savedId = savedConnection ? databaseConnectionId(savedConnection.id, savedConnection.database) : s.connection;
-        if (!activeConnections.includes(savedId)) {
-            setNotice('请先连接该查询所属的数据库');
-            return;
-        }
-        const id = JSON.stringify([savedId, s.builder.schema, s.builder.table]);
-        if (s.builder.table) {
-            const tab: WorkspaceTab = { id, connection: savedId, builder: s.builder, mode: s.mode, sql: s.sql };
-            activateTab(tab);
-            setTabs((prev) => [...prev.filter((t) => t.id !== id), tab]);
-            setActiveTab(id);
-        } else setActiveTab(null);
-        setConnection(savedId);
-        controller.current?.abort();
-        requestVersion.current++;
-        setLoadStatus('idle');
-        setMode(s.mode);
-        if (savedId !== connection || s.builder.table !== builder.table || s.builder.schema !== builder.schema) setColumns([]);
-        setBuilder(s.builder);
-        setSql(s.sql);
-        setName(s.name);
-        setResult(null);
-        clearCount();
-        setError('');
-        void run(s.builder, s.mode, s.sql, savedId);
-    }
-    const canRun = activeConnections.includes(connection) && (mode === 'raw' ? !!sql.trim() : !!builder.table);
+    const canRun = activeConnections.includes(connection) && (mode === 'raw' ? !!sql.trim() : Boolean(compiled));
     useEffect(() => {
         function onKeyDown(event: KeyboardEvent) {
-            if (!active || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'r') return;
+            if (!active || !event.metaKey || event.ctrlKey || event.altKey || event.key.toLowerCase() !== 'r') return;
             if (document.querySelector('[role="dialog"]')) return;
             event.preventDefault();
-            if (rightPage === 'query' && canRun && !busy) void run();
+            if (!canRun || busy) return;
+            if (event.shiftKey) {
+                if (mode === 'builder') void run(currentBuilder(), 'builder');
+            } else if (sql.trim()) void run(currentBuilder(), 'raw', sql);
         }
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     });
     return (
         <div className="flex h-dvh min-h-160 flex-col overflow-hidden">
+            <Dialog.Root open={convertTab !== null} onOpenChange={open => { if (!open) setConvertTab(null); }}>
+                <Dialog.Portal>
+                    <Dialog.Backdrop className="fixed inset-0 z-[70] bg-black/30" />
+                    <Dialog.Viewport className="fixed inset-0 z-[70] flex items-center justify-center p-5">
+                        <Dialog.Popup className="w-full max-w-md rounded-xl border border-line bg-white p-5 shadow-xl outline-none">
+                            <Dialog.Title className="text-base font-medium">转为原生查询</Dialog.Title>
+                            <Dialog.Description className="mt-2 text-sm text-muted">编辑 SQL 后将转为原生查询，不能再使用 Query Builder，也无法转回。确定继续吗？</Dialog.Description>
+                            <div className="mt-5 flex justify-end gap-2">
+                                <Button appearance="ghost" onPress={() => setConvertTab(null)}>取消</Button>
+                                <Button tone="accent" appearance="solid" onPress={() => {
+                                    if (convertTab === activeTab && mode === 'builder') setMode('raw');
+                                    setConvertTab(null);
+                                }}>确认转换</Button>
+                            </div>
+                        </Dialog.Popup>
+                    </Dialog.Viewport>
+                </Dialog.Portal>
+            </Dialog.Root>
             {managedConnection && <InstanceManagerDialog key={managedConnection.id} connection={managedConnection} instanceName={instanceNames[managedConnection.id] || ''}
                 preferredDatabase={activeConnections.map(resolveDatabaseConnection).find(item => item?.id === managedConnection.id)?.database}
                 active={activeConnections} writeProtected={writeProtected} onWriteProtectedChange={setWriteProtected}
@@ -512,7 +453,7 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                         </Button>
                     </div>
                     {invalidSearch && <p role="alert" className="px-3 pb-2 text-xs text-red-600">正则表达式无效</p>}
-                    <div ref={sidebarLayout.containerRef} className="flex min-h-0 flex-1 flex-col">
+                    <div className="flex min-h-0 flex-1 flex-col">
                     <ScrollArea id="sidebar-tree" className="min-h-0 flex-1" contentClassName="px-2 pb-4">
                         <nav aria-label="数据表">
                             {activeConnections.length === 0 && <p className="p-3 text-xs text-muted">在设置中选择连接</p>}
@@ -586,7 +527,7 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                                                                         connection: id, database, table: { schema: t.schema, name: t.name },
                                                                     }) },
                                                                 ]}>
-                                                                    <button onClick={() => openTable(t, id)} aria-label={t.name}
+                                                                    <button onDoubleClick={() => openTable(t, id)} aria-label={t.name}
                                                                         title={`${t.schema}.${t.name} · ${t.kind}`} className={cn(
                                                                             'relative flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left',
                                                                             'before:absolute before:-left-3 before:top-1/2 before:w-3',
@@ -616,26 +557,6 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                             })}
                         </nav>
                     </ScrollArea>
-                    {!savedCollapsed && <div {...sidebarLayout.separatorProps} className={cn('group relative z-10 h-px shrink-0 touch-none cursor-row-resize bg-line outline-none before:absolute before:-top-1 before:left-0 before:h-2 before:w-full before:content-[""] hover:bg-accent focus-visible:bg-accent', sidebarLayout.dragging && 'bg-accent')} />}
-                    <section id="sidebar-saved" aria-label="已保存查询" className={cn('flex min-h-0 shrink-0 flex-col', savedCollapsed && 'border-t border-line')} style={savedCollapsed ? undefined : { height: `${sidebarLayout.ratio * 100}%` }}>
-                        <button type="button" aria-expanded={!savedCollapsed} aria-controls="saved-query-list" onClick={() => setSavedCollapsed(!savedCollapsed)} className="flex h-8 shrink-0 items-center gap-1 px-3 text-left text-xs font-medium text-muted hover:bg-gray-200/60 focus-visible:bg-gray-200/60 focus-visible:outline-none">
-                            {savedCollapsed ? <CaretRight aria-hidden="true" className="size-3.5" /> : <CaretDown aria-hidden="true" className="size-3.5" />}<span>已保存查询</span>
-                        </button>
-                        {!savedCollapsed && <ScrollArea id="saved-query-list" className="min-h-0 flex-1" contentClassName="px-2 pb-2" aria-label="已保存查询列表">
-                            {saved.length === 0 ? <p className="px-2 py-2 text-xs text-gray-400">暂无已保存查询</p> : saved.map((s) => (
-                                <div key={s.id} className="group flex min-w-0 items-center rounded-md hover:bg-gray-200/60 focus-within:bg-gray-200/60">
-                                    <button className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left text-sm text-gray-600" title={s.name} onClick={() => openSaved(s)}>
-                                        <FileCode2 aria-hidden="true" className="size-4 shrink-0" /><span className="truncate">{s.name}</span>
-                                    </button>
-                                    <Button appearance="ghost" size="xs" isIconOnly className="mr-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" aria-label={`删除 ${s.name}`} onPress={() => {
-                                        const next = saved.filter((q) => q.id !== s.id);
-                                        try { localStorage.setItem('tuskbase.queries.v1', JSON.stringify(next)); setSaved(next); }
-                                        catch { setError('查询删除失败'); }
-                                    }}><Trash2 aria-hidden="true" className="size-4" /></Button>
-                                </div>
-                            ))}
-                        </ScrollArea>}
-                    </section>
                     </div>
                 </aside>
                 <PanelSeparator {...layout.separatorProps(0)} active={layout.dragging === 0} />
@@ -665,21 +586,60 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                                 ))}
                             </div>
                         </ScrollArea>
+                        {activeTab && <section aria-label="当前查询 SQL" className="shrink-0 bg-white">
+                            <div className="flex items-center gap-2 border-b border-line px-3 py-1">
+                                <Button size="sm" appearance="ghost" isIconOnly aria-label="编辑 SQL" title="编辑 SQL" isDisabled={mode !== 'builder'} onPress={() => setConvertTab(activeTab)}><Pencil className="size-4" /></Button>
+                                <Button size="sm" appearance="ghost" isIconOnly aria-label="运行 SQL" title="运行 SQL" isDisabled={!canRun || busy}
+                                    onPress={() => void run(currentBuilder(), 'raw', sql)}>
+                                    <PlayIcon className="size-4" />
+                                </Button>
+                            </div>
+                            <div className="overflow-hidden" style={{ height: sqlHeight }}>
+                                <CodeEditor key={activeTab} value={sql} language="sql" label="SQL 编辑器" readOnly={mode === 'builder'} onChange={setSql} wrap compact />
+                            </div>
+                            <div role="separator" tabIndex={0} aria-label="调整 SQL 编辑器高度" aria-orientation="horizontal"
+                                className="relative z-10 h-px cursor-row-resize touch-none bg-line outline-none before:absolute before:inset-x-0 before:-top-1 before:h-2 hover:bg-accent focus-visible:bg-accent"
+                                onPointerDown={event => {
+                                    if (event.button !== 0) return;
+                                    event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId);
+                                    sqlResize.current = { startY: event.clientY, height: sqlHeight };
+                                }}
+                                onPointerMove={event => {
+                                    if (!sqlResize.current) return;
+                                    const available = event.currentTarget.closest('#result-panel')?.clientHeight ?? 500;
+                                    setSqlHeight(Math.max(64, Math.min(available - 140, sqlResize.current.height + event.clientY - sqlResize.current.startY)));
+                                }}
+                                onPointerUp={() => { sqlResize.current = null; }}
+                                onPointerCancel={() => { sqlResize.current = null; }}
+                                onKeyDown={event => {
+                                    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                                    event.preventDefault();
+                                    const available = event.currentTarget.closest('#result-panel')?.clientHeight ?? 500;
+                                    setSqlHeight(current => Math.max(64, Math.min(available - 140, current + (event.key === 'ArrowDown' ? 10 : -10))));
+                                }} />
+                        </section>}
                         {error && (
                             <div role="alert" className="m-3 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
                                 {error}
                             </div>
                         )}
-                        {busy ? (
+                        {result ? (
+                            <div className="relative flex min-h-0 flex-1 flex-col" aria-busy={busy}>
+                                <ResultTable result={result} offset={mode === 'builder' ? builder.offset : 0} />
+                                {busy && <div role="status" aria-label="正在执行查询" className="absolute inset-0 z-20 flex items-center justify-center bg-white/65">
+                                    <div className="flex items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm text-ink shadow-md">
+                                        <CircleNotch aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />正在执行查询…
+                                    </div>
+                                </div>}
+                            </div>
+                        ) : busy ? (
                             <Empty title="正在执行查询…" text="查询超时上限 15 秒。" />
-                        ) : isLoaded && result ? (
-                            <ResultTable result={result} offset={mode === 'builder' ? builder.offset : 0} />
                         ) : loadStatus === 'error' ? (
                             <Empty title="查询失败" text="请检查错误信息后重新运行。" />
                         ) : (
                             <Empty
                                 title={activeTab ? '等待加载表格' : connection ? '从一张表开始' : '连接你的 PostgreSQL'}
-                                text={connection ? '在左侧选择数据表，或在右侧编写 SQL。' : '配置 Proxy 后即可浏览数据库。'}
+                                text={connection ? '双击左侧数据表创建查询。' : '配置 Proxy 后即可浏览数据库。'}
                             />
                         )}
                         <footer className="flex h-9 shrink-0 items-center justify-between border-t border-line px-4 text-xs text-muted">
@@ -708,16 +668,14 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                                 </>}
                             </div>
                         </footer>
+
                     </section>
                     <PanelSeparator {...layout.separatorProps(1)} active={layout.dragging === 1} />
                     <aside id="query-panel" data-workbench-panel aria-label="查询设置" className="flex min-w-0 w-full shrink-0 flex-col border-t border-line bg-panel lg:w-auto lg:border-t-0">
                         <div className="flex h-14 shrink-0 items-center border-b border-line px-2">
                             <div className="flex min-w-0 shrink gap-0">
-                                <Button appearance={rightPage === 'query' && mode === 'builder' ? 'soft' : 'ghost'} onPress={() => { setRightPage('query'); setMode('builder'); }}>
+                                <Button appearance={rightPage === 'query' ? 'soft' : 'ghost'} onPress={() => setRightPage('query')}>
                                     Query Builder
-                                </Button>
-                                <Button appearance={rightPage === 'query' && mode === 'raw' ? 'soft' : 'ghost'} onPress={() => { setRightPage('query'); setMode('raw'); }}>
-                                    Raw SQL
                                 </Button>
                                 <Button appearance={rightPage === 'structure' ? 'soft' : 'ghost'} onPress={() => setRightPage('structure')}>结构</Button>
                             </div>
@@ -766,85 +724,8 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                                             <p className="rounded-md border border-dashed border-line p-4 text-sm text-muted">请先从左侧选择数据表。</p>
                                         ) : (
                                             <>
-                                                <section>
-                                                    <div className="mb-2 flex items-center justify-between">
-                                                        <h3 className="flex items-center gap-1.5 text-base font-medium"><Funnel aria-hidden="true" className="size-4" />筛选条件</h3>
-                                                        <div className="w-24">
-                                                            <Select
-                                                                aria-label="条件关系" placeholder="条件关系" size="sm"
-                                                                value={builder.logic}
-                                                                onValueChange={(v) => change({ logic: v as Builder['logic'] })}
-                                                                options={[
-                                                                    { value: 'AND', label: '全部满足' },
-                                                                    { value: 'OR', label: '任一满足' },
-                                                                ]}
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                    <div className="space-y-2">
-                                                        {builder.filters.map((f, i) => (
-                                                            <div key={i} className="space-y-2 rounded-md border border-line bg-white p-2">
-                                                                <div className="flex gap-2">
-                                                                    <Select
-                                                                        aria-label={`条件 ${i + 1} 字段`} placeholder={`条件 ${i + 1} 字段`}
-                                                                        value={f.column}
-                                                                        onValueChange={(v) =>
-                                                                            change({
-                                                                                filters: builder.filters.map((x, j) => (j === i ? { ...x, column: v } : x)),
-                                                                            })
-                                                                        }
-                                                                        options={columns.map((c) => ({ value: c.name, label: c.name }))}
-                                                                    />
-                                                                    <div className="w-24 shrink-0">
-                                                                        <Select
-                                                                            aria-label={`条件 ${i + 1} 运算符`} placeholder={`条件 ${i + 1} 运算符`}
-                                                                            value={f.operator}
-                                                                            onValueChange={(v) =>
-                                                                                change({
-                                                                                    filters: builder.filters.map((x, j) => (j === i ? { ...x, operator: v as typeof f.operator } : x)),
-                                                                                })
-                                                                            }
-                                                                            options={Object.entries(labels).map(([value, label]) => ({
-                                                                                value,
-                                                                                label,
-                                                                            }))}
-                                                                        />
-                                                                    </div>
-                                                                    <Button
-                                                                        appearance="ghost"
-                                                                        aria-label={`删除条件 ${i + 1}`}
-                                                                        onPress={() => change({ filters: builder.filters.filter((_, j) => j !== i) })}
-                                                                    >
-                                                                        <X aria-hidden="true" className="size-4" />
-                                                                    </Button>
-                                                                </div>
-                                                                {!['isNull', 'notNull'].includes(f.operator) && (
-                                                                    <Input
-                                                                        aria-label={`条件 ${i + 1} 值`}
-                                                                        placeholder="输入匹配值"
-                                                                        value={f.value}
-                                                                        onValueChange={(v) =>
-                                                                            change({
-                                                                                filters: builder.filters.map((x, j) => (j === i ? { ...x, value: v } : x)),
-                                                                            })
-                                                                        }
-                                                                    />
-                                                                )}
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                    <Button
-                                                        className="mt-2 w-full border-dashed"
-                                                        isDisabled={!columns.length || builder.filters.length >= 50}
-                                                        onPress={() =>
-                                                            change({
-                                                                filters: [...builder.filters, { column: columns[0].name, operator: 'eq', value: '' }],
-                                                            })
-                                                        }
-                                                    >
-                                                        <Plus aria-hidden="true" className="size-4" />添加条件
-                                                    </Button>
-                                                </section>
+                                                <FilterBuilder key={activeTab || connection} ref={filterBuilder}
+                                                    value={builder.where} columns={columns} onChange={where => change({ where })} />
                                                 <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_6rem] gap-2">
                                                     <Field label={<><SortAscending aria-hidden="true" className="size-4 shrink-0" />排序字段</>} labelClassName="flex items-center gap-1 text-base font-medium text-ink">
                                                         <Select
@@ -879,61 +760,22 @@ export function WorkbenchPage({ active = true }: { active?: boolean }) {
                                                 </div>
                                                 <ColumnPicker columns={columns} selected={builder.columns} onChange={(columns) => change({ columns })} />
                                                 <section>
-                                                    <div className="mb-2 flex items-center justify-between">
-                                                        <h3 className="flex items-center gap-1.5 text-base font-medium">
-                                                            <Code aria-hidden="true" className="size-4" />SQL 预览
-                                                        </h3>
-                                                        <Button
-                                                            appearance="ghost"
-                                                            onPress={() => {
-                                                                if (compiled) {
-                                                                    setSql(compileBuilder(builder, undefined, true).text);
-                                                                    setMode('raw');
-                                                                }
-                                                            }}
-                                                        >
-                                                            转为 Raw SQL <ArrowUpRight aria-hidden="true" className="size-4" />
-                                                        </Button>
-                                                    </div>
+                                                    <h3 className="mb-2 flex items-center gap-1.5 text-base font-medium">SQL 预览</h3>
                                                     <div className="h-32 min-h-16 resize-y overflow-hidden rounded-md border border-line bg-white">
-                                                        <CodeEditor value={compiled?.text ?? ''} language="sql" label="SQL预览" readOnly />
+                                                        <CodeEditor value={compiled?.text ?? ''} language="sql" label="SQL预览" readOnly wrap compact />
                                                     </div>
-                                                    {!!compiled?.values.length && (
-                                                        <p className="mt-2 break-all font-mono text-xs text-muted">参数：{JSON.stringify(compiled.values)}</p>
-                                                    )}
                                                 </section>
                                             </>
                                         )}
                                     </>
                                 ) : (
-                                    <>
-                                        <div>
-                                            <h2 className="text-base font-medium">SQL 查询</h2>
-
-                                        </div>
-                                        <div className="h-64 min-h-32 resize-y overflow-hidden rounded-md border border-line bg-white">
-                                            <CodeEditor value={sql} language="sql" label="SQL 编辑器" onChange={setSql} />
-                                        </div>
-                                        <p className="text-xs leading-5 text-muted">SQL 可产生实际数据变更，请确认后运行。</p>
-                                    </>
+                                    <p className="rounded-md border border-dashed border-line p-4 text-base text-muted">当前为原生查询，无法使用 Query Builder。</p>
                                 )}
-                                <section className="border-t border-line pt-4">
-                                    <Field label={<><FloppyDisk aria-hidden="true" className="size-4" />保存查询</>} labelClassName="flex items-center gap-1.5 text-base font-medium text-ink">
-                                        <div className="flex gap-2">
-                                            <Input aria-label="查询名称" value={name} onValueChange={setName} placeholder="为这个查询起个名字" />
-                                            <Button isDisabled={!canRun} onPress={save}>
-                                                保存
-                                            </Button>
-                                        </div>
-                                    </Field>
-                                    <p role="status" className="mt-2 text-xs leading-5 text-muted">
-                                        {notice}
-                                    </p>
-                                </section>
+                                {notice && <p role="status" className="text-xs text-muted">{notice}</p>}
                             </ScrollArea>
                             <div className="shrink-0 border-t border-line px-4 py-3">
-                                <Button className="w-full" tone="accent" appearance="solid" isDisabled={!canRun || busy} onPress={() => void run()}>
-                                    {busy ? '执行中…' : <><Play aria-hidden="true" className="size-4" />运行 <span className="text-xs opacity-70">⌘ R</span></>}
+                                <Button className="w-full" tone="accent" appearance="solid" isDisabled={!canRun || busy || mode !== 'builder'} onPress={() => void run()}>
+                                    {busy ? '执行中…' : <><Play aria-hidden="true" className="size-4" />应用并运行 <span className="text-xs opacity-70">⌘ ⇧ R</span></>}
                                 </Button>
                             </div>
                         </>}

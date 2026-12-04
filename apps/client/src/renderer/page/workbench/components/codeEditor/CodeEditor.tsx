@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 
 import { json } from '@codemirror/lang-json';
 import { sql } from '@codemirror/lang-sql';
@@ -31,11 +31,17 @@ const editorTheme = EditorView.theme({
     '.cm-foldGutter span': { display: 'inline-flex', verticalAlign: 'middle', alignItems: 'center', justifyContent: 'center' },
 });
 
+const compactEditorTheme = EditorView.theme({
+    '.cm-content': { padding: 'calc(0.375rem + 1px) 0' },
+    '.cm-line': { padding: '0 calc(0.375rem + 3px)' },
+});
+
 interface CodeEditorProps {
     value: string;
     language: 'sql' | 'json' | 'text';
     readOnly?: boolean;
     wrap?: boolean;
+    compact?: boolean;
     label: string;
     placeholder?: string;
     onChange?: (value: string) => void;
@@ -44,7 +50,9 @@ interface CodeEditorProps {
     inspectedString?: JsonStringTarget | null;
 }
 
-export function CodeEditor({ value, language, readOnly = false, wrap = false, label, placeholder, onChange, overlay, onInspectString, inspectedString }: CodeEditorProps) {
+export const CodeEditor = memo(function CodeEditor({
+    value, language, readOnly = false, wrap = false, label, placeholder, onChange, overlay, onInspectString, inspectedString, compact = false,
+}: CodeEditorProps) {
     const [scroller, setScroller] = useState<HTMLElement | null>(null);
     // readOnly禁止修改，保留editable默认值以支持焦点、光标、选择与复制
     return (
@@ -66,7 +74,7 @@ export function CodeEditor({ value, language, readOnly = false, wrap = false, la
                 onCreateEditor={view => setScroller(view.scrollDOM)}
                 extensions={[
                     ...(language === 'sql' ? [sql()] : language === 'json' ? [json()] : []),
-                    editorTheme, EditorView.contentAttributes.of({ 'aria-label': label }),
+                    ...(compact ? [compactEditorTheme] : []), editorTheme, EditorView.contentAttributes.of({ 'aria-label': label }),
                     ...(language === 'json' ? [jsonFoldGutter] : []),
                     ...(language === 'json' && onInspectString ? jsonStringInspection(onInspectString, inspectedString) : []),
                     ...(wrap ? [EditorView.lineWrapping] : []),
@@ -81,4 +89,4 @@ export function CodeEditor({ value, language, readOnly = false, wrap = false, la
             }
         </>
     );
-}
+});
