@@ -218,7 +218,9 @@ Proxy在执行时重新校验实例授权、实际数据库名称、名称字节
 
 `instanceId`、`database`为必填字符串。`sql` 为必填的单条 PostgreSQL 语句；`params` 可省略，省略时为空数组；`readOnly` 可省略，默认为 `false`；`timeoutMs` 为可省略的正整数。Proxy 决定超时默认值，并拒绝超过自身限制的请求，不应静默放宽限制。
 
-`readOnly` 为 `true` 时，Proxy 对 SQL 进行只读分类，分类为非只读时以 `403 PERMISSION_DENIED` 拒绝；通过分类的语句在 PostgreSQL 只读事务中执行。该字段只收紧本次请求的执行范围，不能授予调用者写入权限。实际授权仍由 Proxy 和数据库控制。
+每个执行请求独立完成，事务由 Proxy 开启并提交或回滚。Client 不能通过 SQL 手动控制事务或修改其读写模式；此类命令返回 `400 INVALID_ARGUMENT`。
+
+`readOnly` 为 `true` 时，Proxy 使用 `BEGIN READ ONLY` 开启事务。由 PostgreSQL 判断操作是否违反只读事务限制；违反时返回 `403 PERMISSION_DENIED`。协议不要求 Proxy 预先对 SQL 做只读分类。`readOnly` 为 `false` 也不授予额外权限。
 
 查询需要限制行数时，由 Client 在 SQL 中使用 `LIMIT`。Proxy 不修改 SQL；能力发现中的 `limits.maxRows` 是 Proxy 的返回行数上限，不是查询请求参数，也不保证数据库提前停止执行。结果超出上限时，Proxy 截断响应并设置 `truncated`。
 
