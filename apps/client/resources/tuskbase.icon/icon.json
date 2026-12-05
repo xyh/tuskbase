@@ -1,0 +1,4 @@
+{
+  "groups": [{ "layers": [{ "image-name": "tuskbase.png", "name": "Tuskbase" }], "shadow": { "kind": "neutral", "opacity": 0.5 } }],
+  "supported-platforms": { "squares": "shared" }
+}

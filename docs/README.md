@@ -30,3 +30,4 @@
 
 - [`development.md`](operations/development.md)：本地运行、配置、分应用构建和测试。
 - [`macos-packaging.md`](operations/macos-packaging.md)：本地构建 macOS 双架构安装包。
+- [`macos-icon-workflow.md`](operations/macos-icon-workflow.md)：macOS 应用图标制作与验收流程。
